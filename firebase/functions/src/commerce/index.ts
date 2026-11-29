@@ -13,6 +13,8 @@ export {
   decideRefund,
   buildSettlement,
   decideSettlement,
+  adjustSettlement,
+  setCustomerCharges,
   proposeCommercialAgreement,
   decideCommercialAgreement,
   setPayoutAccount,

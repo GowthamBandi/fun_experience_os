@@ -10,7 +10,12 @@
  * two settlements, concurrent builds partition the entries, and a crashed
  * build resumes exactly where it stopped (same requestId → same settlement).
  *
- *   netMinor == grossMinor − commissionMinor − refundsMinor   (always)
+ *   netMinor == grossMinor − commissionMinor − refundsMinor + adjustmentsMinor   (always)
+ *
+ * adjustSettlement: before it is approved (pending approval or on hold), an
+ * admin may add named lines: a deduction (negative, e.g. "Marketing fee") or
+ * a credit (positive, e.g. "Goodwill bonus"), each with a reason the
+ * organizer sees. Removing one is allowed in the same states.
  *
  * decideSettlement: approve / hold / release-hold / mark-paid. Above ₹50,000
  * the admin who approved may not also mark it paid (dual control).
@@ -35,6 +40,9 @@ export interface SettlementDoc {
   commissionMinor: number;
   refundsMinor: number;
   netMinor: number;
+  /** Admin deductions (−) and credits (+) added before approval. */
+  adjustments?: SettlementAdjustment[];
+  adjustmentsMinor?: number;
   entryCount: number;
   status: SettlementStatus;
   heldFrom?: SettlementStatus | null;
@@ -46,6 +54,21 @@ export interface SettlementDoc {
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
+
+export interface SettlementAdjustment {
+  id: string;
+  label: string;
+  /** Negative = deduction from the payout, positive = credit to it. */
+  amountMinor: number;
+  /** Shown to the organizer. */
+  reason: string;
+  addedBy: string;
+  addedAt: Timestamp;
+}
+
+/** ₹10,00,000 either way per line. */
+export const MAX_ADJUSTMENT_MINOR = 100_000_000;
+export const MAX_ADJUSTMENTS = 20;
 
 interface LedgerEntryDoc {
   txnId: string;
@@ -204,7 +227,7 @@ export async function buildSettlement(
     if (s.status !== "accruing") {
       return { settlementId: s.status === "empty" ? null : settlementId, status: s.status, netMinor: s.netMinor, entryCount: s.entryCount };
     }
-    if (s.grossMinor - s.commissionMinor - s.refundsMinor !== s.netMinor) {
+    if (s.grossMinor - s.commissionMinor - s.refundsMinor + (s.adjustmentsMinor ?? 0) !== s.netMinor) {
       throw new DomainError("INTERNAL", "The settlement didn't reconcile.", { detail: { settlementId } });
     }
     const status: SettlementStatus = s.entryCount === 0 ? "empty" : "pending-approval";
@@ -314,6 +337,79 @@ export async function decideSettlement(
     });
     const result = { settlementId: input.settlementId, status: next };
     tx.set(receipt, { command: "decideSettlement", actorUid: admin.uid, requestId: input.requestId, result, at: now });
+    return result;
+  });
+}
+
+/**
+ * Adds (op "add") or removes (op "remove") a deduction/credit line on a
+ * settlement that isn't approved yet. The net is recomputed in the same
+ * transaction; the organizer sees the label, amount and reason.
+ */
+export async function adjustSettlement(
+  admin: { uid: string; roleId: string },
+  input:
+    | { requestId: string; settlementId: string; op: "add"; label: string; amountMinor: number; reason: string }
+    | { requestId: string; settlementId: string; op: "remove"; adjustmentId: string; reason: string }
+): Promise<{ settlementId: string; netMinor: number; adjustmentsMinor: number; adjustments: number }> {
+  const sRef = db().collection(C.settlements).doc(input.settlementId);
+  const receipt = db().collection(C.commandReceipts).doc(`adjustSettlement_${admin.uid}_${input.requestId}`);
+  type Result = { settlementId: string; netMinor: number; adjustmentsMinor: number; adjustments: number };
+  return db().runTransaction(async (tx) => {
+    const r = await tx.get(receipt);
+    if (r.exists) return (r.data() as { result: Result }).result;
+    const snap = await tx.get(sRef);
+    if (!snap.exists) throw notFound("We couldn't find that settlement.");
+    const s = snap.data() as SettlementDoc;
+    if (s.status !== "pending-approval" && s.status !== "held") {
+      throw precondition(
+        s.status === "approved" ? "This settlement is already approved." : "This settlement can't be changed now.",
+        s.status === "approved" ? "Put it on hold first, then add the charge." : undefined
+      );
+    }
+    const list = [...(s.adjustments ?? [])];
+    const now = serverNow();
+    let changed: SettlementAdjustment;
+    if (input.op === "add") {
+      const label = input.label.trim();
+      if (label.length < 2 || label.length > 60) throw new DomainError("INVALID_INPUT", "Name the charge in 2 to 60 characters.");
+      if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor === 0 || Math.abs(input.amountMinor) > MAX_ADJUSTMENT_MINOR) {
+        throw new DomainError("INVALID_INPUT", "Enter an amount other than ₹0, up to ₹10,00,000.");
+      }
+      if (list.length >= MAX_ADJUSTMENTS) throw precondition(`A settlement can have at most ${MAX_ADJUSTMENTS} adjustments.`);
+      changed = {
+        id: `adj_${input.requestId}`.slice(0, 60),
+        label,
+        amountMinor: input.amountMinor,
+        reason: input.reason.trim(),
+        addedBy: admin.uid,
+        addedAt: now,
+      };
+      list.push(changed);
+    } else {
+      const i = list.findIndex((a) => a.id === input.adjustmentId);
+      if (i < 0) throw notFound("That adjustment isn't on this settlement any more.");
+      changed = list[i]!;
+      list.splice(i, 1);
+    }
+    const adjustmentsMinor = list.reduce((t, a) => t + a.amountMinor, 0);
+    const netMinor = s.grossMinor - s.commissionMinor - s.refundsMinor + adjustmentsMinor;
+    tx.update(sRef, { adjustments: list, adjustmentsMinor, netMinor, updatedAt: now });
+    writeAudit(tx, {
+      action: input.op === "add" ? "settlement.adjustment-added" : "settlement.adjustment-removed",
+      actorUid: admin.uid,
+      actorRole: `platform:${admin.roleId}`,
+      resourceType: "settlement",
+      resourceId: input.settlementId,
+      orgId: s.orgId,
+      before: { netMinor: s.netMinor, adjustmentsMinor: s.adjustmentsMinor ?? 0 },
+      after: { netMinor, adjustmentsMinor, adjustment: { id: changed.id, label: changed.label, amountMinor: changed.amountMinor } },
+      reason: input.reason,
+      requestId: input.requestId,
+      source: "operations-console",
+    });
+    const result: Result = { settlementId: input.settlementId, netMinor, adjustmentsMinor, adjustments: list.length };
+    tx.set(receipt, { command: "adjustSettlement", actorUid: admin.uid, requestId: input.requestId, result, at: now });
     return result;
   });
 }

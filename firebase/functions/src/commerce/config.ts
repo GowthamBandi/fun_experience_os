@@ -39,6 +39,8 @@ export const C = {
   ...COLLECTIONS,
   ticketSecrets: "ticketSecrets",
   bookingLocks: "bookingLocks",
+  /** Customer charges (commerce/charges.ts): `platform` + `org_{orgId}` overrides. */
+  customerCharges: "customerCharges",
 } as const;
 
 export const bookingLockId = (eventId: string, uid: string) => `${eventId}__${uid}`;

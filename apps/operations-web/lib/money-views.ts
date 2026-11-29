@@ -200,6 +200,9 @@ export interface SettlementRow {
   commissionMinor: number | null;
   refundsMinor: number | null;
   netMinor: number | null;
+  /** Admin deductions (−) and credits (+) added before approval. */
+  adjustments: SettlementAdjustmentRow[];
+  adjustmentsMinor: number;
   currency: string;
   entryCount: number | null;
   status: string | null;
@@ -214,6 +217,29 @@ export interface SettlementRow {
   dual: boolean;
 }
 
+export interface SettlementAdjustmentRow {
+  id: string;
+  label: string;
+  amountMinor: number;
+  reason: string;
+  addedBy: string | null;
+  addedAt: Date | null;
+}
+
+function toAdjustments(raw: unknown): SettlementAdjustmentRow[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((a) => {
+    if (!a || typeof a !== "object") return [];
+    const x = a as Raw;
+    const amount = typeof x.amountMinor === "number" && Number.isFinite(x.amountMinor) ? x.amountMinor : null;
+    if (typeof x.id !== "string" || typeof x.label !== "string" || amount === null) return [];
+    return [{ id: x.id, label: x.label, amountMinor: amount, reason: str(x.reason) ?? "", addedBy: str(x.addedBy), addedAt: toDate(x.addedAt) }];
+  });
+}
+
+/** Adjustments can be added or removed until the settlement is approved. */
+export const canAdjustSettlement = (row: SettlementRow) => row.status === "pending-approval" || row.status === "held";
+
 export function toSettlementRow(id: string, raw: Raw): SettlementRow {
   return {
     id,
@@ -223,6 +249,8 @@ export function toSettlementRow(id: string, raw: Raw): SettlementRow {
     commissionMinor: minor(raw.commissionMinor),
     refundsMinor: minor(raw.refundsMinor),
     netMinor: minor(raw.netMinor),
+    adjustments: toAdjustments(raw.adjustments),
+    adjustmentsMinor: typeof raw.adjustmentsMinor === "number" && Number.isFinite(raw.adjustmentsMinor) ? raw.adjustmentsMinor : 0,
     currency: str(raw.currency) ?? "INR",
     entryCount: typeof raw.entryCount === "number" && Number.isFinite(raw.entryCount) ? raw.entryCount : null,
     status: str(raw.status),

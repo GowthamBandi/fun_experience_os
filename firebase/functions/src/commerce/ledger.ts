@@ -5,15 +5,25 @@
  * integer paise, all sharing one `txnId`. Entry ids are `${txnId}_${n}` and
  * written with `create`, so a replayed movement can never post twice.
  *
- *   Capture: DR customer_payments / CR platform_commission + CR organizer_payable
- *   Refund : DR organizer_payable + DR platform_commission / CR customer_refunds
+ *   Capture: DR customer_payments / CR platform_charges + CR platform_commission + CR organizer_payable
+ *   Refund : DR organizer_payable + DR platform_commission + DR platform_charges / CR customer_refunds
+ *
+ * `platform_charges` are what the customer pays on top of the ticket price
+ * (platform fee etc., commerce/charges.ts). They belong to PULSE: they never
+ * reach organizer_payable, so settlements don't see them. Commission is taken
+ * from the ticket part only.
  */
 
 import type { Transaction } from "firebase-admin/firestore";
 import { db, serverNow } from "../platform/firestore";
 import { C, CURRENCY } from "./config";
 
-export type LedgerAccount = "customer_payments" | "platform_commission" | "organizer_payable" | "customer_refunds";
+export type LedgerAccount =
+  | "customer_payments"
+  | "platform_commission"
+  | "platform_charges"
+  | "organizer_payable"
+  | "customer_refunds";
 
 export interface LedgerLine {
   account: LedgerAccount;
@@ -41,10 +51,12 @@ export function commissionFor(amountMinor: number, bps: number): number {
   return Math.floor((amountMinor * bps) / 10_000);
 }
 
-export function captureLines(amountMinor: number, commissionMinor: number): LedgerLine[] {
+/** [amountMinor] is everything the customer paid; [chargesMinor] of it are PULSE's customer charges. */
+export function captureLines(amountMinor: number, commissionMinor: number, chargesMinor = 0): LedgerLine[] {
   const lines: LedgerLine[] = [{ account: "customer_payments", direction: "debit", amountMinor }];
+  if (chargesMinor > 0) lines.push({ account: "platform_charges", direction: "credit", amountMinor: chargesMinor });
   if (commissionMinor > 0) lines.push({ account: "platform_commission", direction: "credit", amountMinor: commissionMinor });
-  lines.push({ account: "organizer_payable", direction: "credit", amountMinor: amountMinor - commissionMinor });
+  lines.push({ account: "organizer_payable", direction: "credit", amountMinor: amountMinor - chargesMinor - commissionMinor });
   return lines;
 }
 
@@ -60,11 +72,13 @@ export function refundSplit(paymentMinor: number, commissionMinor: number, refun
   return { commissionReversal, organizerReversal: refundMinor - commissionReversal };
 }
 
-export function refundLines(refundMinor: number, commissionReversal: number): LedgerLine[] {
-  const lines: LedgerLine[] = [
-    { account: "organizer_payable", direction: "debit", amountMinor: refundMinor - commissionReversal },
-  ];
+/** [refundMinor] is the whole refund; [chargesMinor] of it returns customer charges (PULSE's, not the organizer's). */
+export function refundLines(refundMinor: number, commissionReversal: number, chargesMinor = 0): LedgerLine[] {
+  const lines: LedgerLine[] = [];
+  const organizer = refundMinor - chargesMinor - commissionReversal;
+  if (organizer > 0 || chargesMinor === 0) lines.push({ account: "organizer_payable", direction: "debit", amountMinor: organizer });
   if (commissionReversal > 0) lines.push({ account: "platform_commission", direction: "debit", amountMinor: commissionReversal });
+  if (chargesMinor > 0) lines.push({ account: "platform_charges", direction: "debit", amountMinor: chargesMinor });
   lines.push({ account: "customer_refunds", direction: "credit", amountMinor: refundMinor });
   return lines;
 }

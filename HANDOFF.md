@@ -16,6 +16,19 @@ Firestore and Storage rules refuse an operator session without it. Switch on TOT
 the project (Identity Platform) and ship the console before deploying those rules/functions.
 Locally, the seeded `@pulse.test` logins are exempt (demo- emulator only; the Auth emulator has no TOTP).
 
+**Customer charges + settlement adjustments (29 Nov, not deployed).** `commerce/charges.ts`:
+what customers pay on top of the ticket (platform fee …), set on the console **Charges** page as a
+platform default for events and for trips, with optional per-organizer overrides
+(`customerCharges/platform`, `customerCharges/org_{orgId}`, callable `setCustomerCharges`). Charges
+are frozen on each booking at reservation, booked to the ledger account `platform_charges` (never
+to the organizer), and commission is taken from the ticket part only. A customer cancellation
+returns only `refundable` charges at the ticket's percent; an organizer/PULSE cancellation returns
+all of them. Trips: charges sit in `quote.charges` and are paid with the first payment.
+`adjustSettlement` adds/removes a deduction (−) or credit (+) with a reason while a settlement is
+pending approval or held; `net = gross − commission − refunds + adjustments`. Deploy together:
+functions (`setCustomerCharges`, `adjustSettlement` + the payment/refund/trip functions), Firestore
+rules (`customerCharges`), then the console and the app.
+
 ## What's here
 
 | Path | What |

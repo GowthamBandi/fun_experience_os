@@ -25,9 +25,8 @@ import {
 import { requirePermission, actorRole } from "../access/permissions";
 import type { BookingDoc, EventDoc } from "../bookings/reserveSeat";
 import { C, REFUND_DUAL_CONTROL_MINOR } from "./config";
-import { refundAmount } from "./policy";
 import { cancelVerdict, hasOwnRules, hoursLabel, resolveCancellation, type CancelVerdict } from "./cancellation";
-import { approveRefundInTx, executeRefund, newRefundDoc } from "./refundCore";
+import { approveRefundInTx, executeRefund, newRefundDoc, refundShare } from "./refundCore";
 import { assertOwner, getBooking, getPayment, getRefund, raiseRiskAlert, refundRef, ticketRef } from "./shared";
 import { logError } from "../platform/log";
 import type { TicketDoc } from "./tickets";
@@ -37,7 +36,10 @@ import type { PaymentDoc, RefundDoc } from "./types";
 
 export interface CancellationQuote {
   percent: number;
+  /** Everything refunded, charges included. */
   amountMinor: number;
+  /** Of amountMinor, customer charges returned (only refundable ones on a customer cancellation). */
+  chargesMinor: number;
   reason: string;
 }
 
@@ -76,21 +78,22 @@ export function cancellationRefusal(v: Exclude<CancelVerdict, { ok: true }>): Do
  * An unpaid hold is always released.
  */
 export function quoteFor(booking: BookingDoc, event: EventDoc, payment: PaymentDoc | null, nowMs: number): CancellationQuote {
-  if (booking.status === "held") return { percent: 0, amountMinor: 0, reason: "hold-release" };
-  if (booking.status !== "confirmed") return { percent: 0, amountMinor: 0, reason: "not-cancellable" };
-  if (!event.startsAt || event.startsAt.toMillis() <= nowMs) return { percent: 0, amountMinor: 0, reason: "event-started" };
+  if (booking.status === "held") return { percent: 0, amountMinor: 0, chargesMinor: 0, reason: "hold-release" };
+  if (booking.status !== "confirmed") return { percent: 0, amountMinor: 0, chargesMinor: 0, reason: "not-cancellable" };
+  if (!event.startsAt || event.startsAt.toMillis() <= nowMs) return { percent: 0, amountMinor: 0, chargesMinor: 0, reason: "event-started" };
   const hours = (event.startsAt.toMillis() - nowMs) / 3_600_000;
   const policy = bookingCancellation(booking, event);
   const verdict = cancelVerdict(policy.rules, hours);
   if (!verdict.ok) throw cancellationRefusal(verdict);
   if (!payment || (payment.status !== "captured" && payment.status !== "partially-refunded") || booking.amountMinor === 0) {
-    return { percent: 0, amountMinor: 0, reason: "free-booking" };
+    return { percent: 0, amountMinor: 0, chargesMinor: 0, reason: "free-booking" };
   }
   const percent = verdict.percent;
-  const paid = payment.amountMinor - (payment.refundedMinor ?? 0);
+  const share = refundShare(payment, percent, false);
   return {
     percent,
-    amountMinor: refundAmount(paid, percent),
+    amountMinor: share.amountMinor,
+    chargesMinor: share.chargesMinor,
     reason: percent === 0 ? `outside-policy:${policy.label}` : `policy:${policy.label}`,
   };
 }
@@ -177,6 +180,7 @@ export async function cancelBooking(uid: string, bookingId: string, requestId: s
         tx,
         newRefundDoc(refundId, payment, {
           amountMinor: quote.amountMinor,
+          chargesMinor: quote.chargesMinor,
           status: "approved",
           reason: "customer-cancellation",
           requestedBy: uid,
@@ -258,7 +262,8 @@ export async function requestRefund(
     if (!payment || (payment.status !== "captured" && payment.status !== "partially-refunded")) {
       throw precondition("This booking has no payment that can be refunded.");
     }
-    const refundable = payment.amountMinor - (payment.refundedMinor ?? 0);
+    // An organizer refunds from the ticket money; PULSE's customer charges aren't theirs to return.
+    const refundable = refundShare(payment, 100, false).amountMinor - refundShare(payment, 100, false).chargesMinor;
     if (input.amountMinor < 1 || input.amountMinor > refundable) {
       throw new DomainError("INVALID_INPUT", `The refund must be between ₹0.01 and ₹${(refundable / 100).toFixed(2)}.`);
     }
@@ -435,7 +440,9 @@ export async function refundCancelledEvent(
         const now = serverNow();
 
         let refund: RefundDoc | null = null;
-        const refundable = payment ? payment.amountMinor - (payment.refundedMinor ?? 0) : 0;
+        // The event was called off: everything comes back, every charge included.
+        const share = payment ? refundShare(payment, 100, true) : { amountMinor: 0, chargesMinor: 0 };
+        const refundable = share.amountMinor;
         if (
           b.status === "confirmed" &&
           !existing &&
@@ -447,6 +454,7 @@ export async function refundCancelledEvent(
             tx,
             newRefundDoc(refundId, payment, {
               amountMinor: refundable,
+              chargesMinor: share.chargesMinor,
               status: "approved",
               reason: "event-cancelled",
               requestedBy: actor.uid,

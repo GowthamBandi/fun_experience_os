@@ -25,7 +25,8 @@ import {
 } from "./refunds";
 import { scanTicket as scanTicketSvc } from "./scan";
 import { checkInManually as checkInManuallySvc, listEventAttendees as listEventAttendeesSvc } from "./checkin";
-import { buildSettlement as buildSettlementSvc, decideSettlement as decideSettlementSvc } from "./settlements";
+import { adjustSettlement as adjustSettlementSvc, buildSettlement as buildSettlementSvc, decideSettlement as decideSettlementSvc } from "./settlements";
+import { CHARGE_KINDS, parseCharges, setCustomerCharges as setCustomerChargesSvc } from "./charges";
 import { releaseExpiredHolds as releaseExpiredHoldsSvc } from "./holds";
 import { PAYOUT_CADENCES, decideCommercialAgreement as decideCommercialAgreementSvc, proposeCommercialAgreement as proposeCommercialAgreementSvc } from "./agreements";
 import { REFUND_ATTEMPT_WORST_MS, retryApprovedRefunds } from "./refundCore";
@@ -72,6 +73,10 @@ export const reserveSeat = callable(
       status: r.status,
       holdExpiresAt: r.holdExpiresAt,
       amountMinor: r.amountMinor,
+      // Tickets + PULSE's customer charges = amountMinor (older replays have no split: all tickets).
+      ticketMinor: r.ticketMinor ?? r.amountMinor,
+      chargesMinor: r.chargesMinor ?? 0,
+      charges: r.charges ?? [],
       currency: r.currency,
       spots: r.spots,
       ticketIds: r.ticketIds,
@@ -238,6 +243,35 @@ export const decideSettlement = callable(async (data, context) => {
     action: oneOf(d.action, "action", ["approve", "hold", "release-hold", "mark-paid"] as const),
     note: str(d.note, "Note", 3, 500),
     payoutReference: optStr(d.payoutReference, "payoutReference", 100),
+  });
+});
+
+/** Admin: deduction (−) or credit (+) on a settlement before it is approved. */
+export const adjustSettlement = callable(async (data, context) => {
+  const admin = requireAdmin(context, "settlements.adjust");
+  const d = obj(data);
+  const op = oneOf(d.op, "op", ["add", "remove"] as const);
+  const base = {
+    requestId: requestId(d.requestId),
+    settlementId: compositeId(d.settlementId, "settlementId"),
+    reason: str(d.reason, "Reason", 3, 300),
+  };
+  return op === "add"
+    ? adjustSettlementSvc(admin, { ...base, op, label: str(d.label, "Name", 2, 60), amountMinor: int(d.amountMinor, "amountMinor", -100_000_000, 100_000_000) })
+    : adjustSettlementSvc(admin, { ...base, op, adjustmentId: str(d.adjustmentId, "adjustmentId", 1, 60) });
+});
+
+/** Admin: what customers pay on top of the ticket (platform default, or one organizer's override). */
+export const setCustomerCharges = callable(async (data, context) => {
+  const admin = requireAdmin(context, "charges.manage");
+  const d = obj(data);
+  const scope = d.scope === "platform" ? "platform" : docId(d.scope, "scope");
+  return setCustomerChargesSvc(admin, {
+    requestId: requestId(d.requestId),
+    scope,
+    kind: oneOf(d.kind, "kind", CHARGE_KINDS),
+    charges: d.charges === null ? null : parseCharges(d.charges),
+    note: str(d.note, "Note", 3, 500),
   });
 });
 

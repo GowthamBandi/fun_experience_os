@@ -1,0 +1,124 @@
+/**
+ * Customer charges (what customers pay on top of the ticket): pure helpers for
+ * the console's Charges page. The server is the authority
+ * (firebase/functions/src/commerce/charges.ts); these mirror its validation and
+ * rounding so the preview matches what customers will actually pay.
+ */
+
+export const CHARGE_KINDS = ["events", "trips"] as const;
+export type ChargeKind = (typeof CHARGE_KINDS)[number];
+export const KIND_LABEL: Record<ChargeKind, string> = { events: "Events", trips: "Trips" };
+
+export const CHARGE_BASES = ["percent", "per-person", "per-booking"] as const;
+export type ChargeBasis = (typeof CHARGE_BASES)[number];
+export const BASIS_LABEL: Record<ChargeBasis, string> = {
+  percent: "% of the ticket",
+  "per-person": "₹ per person",
+  "per-booking": "₹ per booking",
+};
+
+export const MAX_CHARGES = 5;
+export const MAX_PERCENT = 20;
+export const MAX_FIXED_RUPEES = 5_000;
+
+/** One row in the editor: [value] is what the admin typed (percent or rupees). */
+export interface ChargeDraft {
+  id: string | null;
+  label: string;
+  basis: ChargeBasis;
+  value: string;
+  refundable: boolean;
+}
+
+/** As the server stores and accepts it. */
+export interface ChargePayload {
+  id?: string;
+  label: string;
+  basis: ChargeBasis;
+  bps?: number;
+  amountMinor?: number;
+  refundable: boolean;
+}
+
+export const emptyCharge = (): ChargeDraft => ({ id: null, label: "", basis: "percent", value: "", refundable: false });
+
+/** Stored list → editor rows; `null` when the field is absent or null (no override / not set). */
+export function readCharges(raw: unknown): ChargeDraft[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: ChargeDraft[] = [];
+  for (const r of raw) {
+    if (!r || typeof r !== "object") continue;
+    const c = r as Record<string, unknown>;
+    const basis = (CHARGE_BASES as readonly string[]).includes(String(c.basis)) ? (c.basis as ChargeBasis) : null;
+    if (!basis || typeof c.label !== "string") continue;
+    const value =
+      basis === "percent"
+        ? typeof c.bps === "number" ? trimNumber(c.bps / 100) : ""
+        : typeof c.amountMinor === "number" ? trimNumber(c.amountMinor / 100) : "";
+    out.push({ id: typeof c.id === "string" ? c.id : null, label: c.label, basis, value, refundable: c.refundable === true });
+  }
+  return out;
+}
+
+function trimNumber(n: number): string {
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+}
+
+const num = (v: string): number | null => {
+  const t = v.trim().replace(/,/g, "");
+  if (!/^\d+(\.\d+)?$/.test(t)) return null;
+  return Number(t);
+};
+
+/** The first thing wrong with [rows], in the server's words; null when they can be saved. */
+export function chargesProblem(rows: ChargeDraft[]): string | null {
+  if (rows.length > MAX_CHARGES) return `Add at most ${MAX_CHARGES} charges.`;
+  const names = new Set<string>();
+  for (const [i, r] of rows.entries()) {
+    const n = i + 1;
+    const label = r.label.trim();
+    if (label.length < 2 || label.length > 40) return `Charge ${n}: the name must be 2 to 40 characters.`;
+    const key = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    if (!key) return `Charge ${n}: use letters or numbers in the name.`;
+    if (names.has(key)) return `Two charges are called "${label}". Give each a different name.`;
+    names.add(key);
+    const v = num(r.value);
+    if (r.basis === "percent") {
+      if (v === null || v < 0.01 || v > MAX_PERCENT || Math.round(v * 100) !== v * 100) return `Charge ${n}: the percent must be between 0.01% and ${MAX_PERCENT}%.`;
+    } else if (v === null || !Number.isInteger(v) || v < 1 || v > MAX_FIXED_RUPEES) {
+      return `Charge ${n}: the amount must be whole rupees from ₹1 to ₹${MAX_FIXED_RUPEES.toLocaleString("en-IN")}.`;
+    }
+  }
+  return null;
+}
+
+export function toChargePayload(rows: ChargeDraft[]): ChargePayload[] {
+  return rows.map((r) => {
+    const v = num(r.value) ?? 0;
+    const base: ChargePayload = { label: r.label.trim(), basis: r.basis, refundable: r.refundable };
+    if (r.id) base.id = r.id;
+    return r.basis === "percent" ? { ...base, bps: Math.round(v * 100) } : { ...base, amountMinor: Math.round(v) * 100 };
+  });
+}
+
+/** What a booking of [ticketRupees] for [people] would pay, line by line (same rounding as the server). */
+export function previewCharges(rows: ChargeDraft[], ticketRupees: number, people: number) {
+  const lines = toChargePayload(rows)
+    .map((c) => {
+      const raw = c.basis === "percent" ? (ticketRupees * 100 * (c.bps ?? 0)) / 10_000 : c.basis === "per-person" ? (c.amountMinor ?? 0) * people : c.amountMinor ?? 0;
+      return { label: c.label, rupees: Math.round(raw / 100), refundable: c.refundable };
+    })
+    .filter((l) => l.rupees > 0);
+  const charges = lines.reduce((t, l) => t + l.rupees, 0);
+  return { lines, charges, total: ticketRupees + charges };
+}
+
+/** "5% of the ticket" / "₹20 per person" / "₹10 per booking". */
+export function describeCharge(r: ChargeDraft): string {
+  if (r.basis === "percent") return `${r.value || "—"}% of the ticket`;
+  return `₹${r.value || "—"} ${r.basis === "per-person" ? "per person" : "per booking"}`;
+}
+
+export function sameCharges(a: ChargeDraft[] | null, b: ChargeDraft[] | null): boolean {
+  return JSON.stringify(a === null ? null : toChargePayload(a)) === JSON.stringify(b === null ? null : toChargePayload(b));
+}

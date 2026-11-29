@@ -193,17 +193,17 @@ describe("quoteFor: refusals with facts, frozen rules, free bookings", () => {
   test("an old booking (no frozen rules) on an old event (string only) quotes exactly as before", () => {
     for (const [policy, hours, pct] of [["flexible", 24, 100], ["flexible", 23, 50], ["moderate", 47, 50], ["moderate", 23, 0], ["strict", 47, 0]] as const) {
       const q = quoteFor(booking(), event({ cancellationPolicy: policy, startsAt: Timestamp.fromMillis(NOW + hours * H) }), paid, NOW);
-      expect(q).toEqual({ percent: pct, amountMinor: pct * 1000, reason: pct === 0 ? `outside-policy:${policy}` : `policy:${policy}` });
+      expect(q).toEqual({ percent: pct, amountMinor: pct * 1000, chargesMinor: 0, reason: pct === 0 ? `outside-policy:${policy}` : `policy:${policy}` });
     }
     // Unknown string: strict math, the old label in the reason.
-    expect(quoteFor(booking(), event({ cancellationPolicy: "lenient" }), paid, NOW)).toEqual({ percent: 0, amountMinor: 0, reason: "outside-policy:lenient" });
+    expect(quoteFor(booking(), event({ cancellationPolicy: "lenient" }), paid, NOW)).toEqual({ percent: 0, amountMinor: 0, chargesMinor: 0, reason: "outside-policy:lenient" });
     expect(quoteFor(booking(), event({ cancellationPolicy: undefined }), paid, NOW).reason).toBe("outside-policy:strict");
   });
 
   test("the rules frozen on the booking win over the event's (an organizer edit changes new bookings only)", () => {
     const frozen = ok(rules({ tiers: tiers([24, 100]) }));
     const ev = event({ cancellation: presetRules("none"), cancellationPolicy: "none" });
-    expect(quoteFor(booking({ cancellation: frozen }), ev, paid, NOW)).toEqual({ percent: 100, amountMinor: 100_000, reason: "policy:custom" });
+    expect(quoteFor(booking({ cancellation: frozen }), ev, paid, NOW)).toEqual({ percent: 100, amountMinor: 100_000, chargesMinor: 0, reason: "policy:custom" });
     // A new booking froze the event's rules: refused.
     expect(refusal(() => quoteFor(booking({ cancellation: presetRules("none") }), ev, paid, NOW)).facts).toEqual({ reason: "not-allowed" });
     // An old booking (nothing frozen) reads the event's.
@@ -221,8 +221,8 @@ describe("quoteFor: refusals with facts, frozen rules, free bookings", () => {
 
   test("inside the cut-off → PRECONDITION with cutoffHours; exactly at the cut-off it's still open", () => {
     const b = booking({ cancellation: ok(rules({ cutoffHours: 24, tiers: tiers([48, 100], [0, 50]) })) });
-    expect(quoteFor(b, event(), paid, at(24))).toEqual({ percent: 50, amountMinor: 50_000, reason: "policy:custom" });
-    expect(quoteFor(b, event(), paid, at(48))).toEqual({ percent: 100, amountMinor: 100_000, reason: "policy:custom" });
+    expect(quoteFor(b, event(), paid, at(24))).toEqual({ percent: 50, amountMinor: 50_000, chargesMinor: 0, reason: "policy:custom" });
+    expect(quoteFor(b, event(), paid, at(48))).toEqual({ percent: 100, amountMinor: 100_000, chargesMinor: 0, reason: "policy:custom" });
     expect(refusal(() => quoteFor(b, event(), paid, at(24) + 1))).toMatchObject({
       code: "PRECONDITION",
       message: "Cancelling closed 24 hours before the start.",
@@ -234,7 +234,7 @@ describe("quoteFor: refusals with facts, frozen rules, free bookings", () => {
 
   test("free bookings: no money, but allowed and the cut-off still decide", () => {
     const free = (c: CancellationRules) => booking({ amountMinor: 0, paymentId: null, cancellation: c });
-    expect(quoteFor(free(presetRules("flexible")), event(), null, NOW)).toEqual({ percent: 0, amountMinor: 0, reason: "free-booking" });
+    expect(quoteFor(free(presetRules("flexible")), event(), null, NOW)).toEqual({ percent: 0, amountMinor: 0, chargesMinor: 0, reason: "free-booking" });
     expect(refusal(() => quoteFor(free(presetRules("none")), event(), null, NOW)).facts).toEqual({ reason: "not-allowed" });
     expect(refusal(() => quoteFor(free(ok(rules({ cutoffHours: 72 }))), event(), null, NOW)).facts).toEqual({ reason: "cutoff", cutoffHours: 72 });
   });
@@ -247,7 +247,7 @@ describe("quoteFor: refusals with facts, frozen rules, free bookings", () => {
   test("a partly refunded payment refunds the percent of what's left, rounded down", () => {
     const part = { status: "partially-refunded", amountMinor: 99_999, refundedMinor: 1 } as unknown as PaymentDoc;
     const b = booking({ cancellation: ok(rules({ tiers: tiers([24, 33]) })) });
-    expect(quoteFor(b, event(), part, NOW)).toEqual({ percent: 33, amountMinor: Math.floor((99_998 * 33) / 100), reason: "policy:custom" });
+    expect(quoteFor(b, event(), part, NOW)).toEqual({ percent: 33, amountMinor: Math.floor((99_998 * 33) / 100), chargesMinor: 0, reason: "policy:custom" });
   });
 });
 

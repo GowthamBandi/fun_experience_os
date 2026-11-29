@@ -424,8 +424,15 @@ export interface TripQuote {
   addOnsTotal: number;
   groupDiscount: number;
   gst: number;
+  /** PULSE's customer charges on top (whole rupees, commerce/charges.ts); paid with the first payment. Absent on older bookings. */
+  charges?: number;
   total: number;
   dueNow: number;
+}
+
+/** [q] with PULSE's customer charges ([charges] rupees) added to the total and to the first payment. */
+export function withCharges(q: TripQuote, charges: number): TripQuote {
+  return { ...q, charges, total: q.total + charges, dueNow: q.dueNow + charges };
 }
 
 /** Port of PULSE `TripQuote.of` (whole rupees). */

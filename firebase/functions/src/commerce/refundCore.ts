@@ -25,31 +25,60 @@ import { logError, logWarn } from "../platform/log";
 
 /**
  * Posts the ledger reversal for a refund of `amountMinor` against `payment`
- * (whose refundedMinor is `refundedBefore`). Returns the payment patch; the
- * caller writes it (it may be combined with other payment changes).
+ * (whose refundedMinor is `refundedBefore`), of which `chargesPart` returns
+ * customer charges. Returns the payment patch; the caller writes it (it may
+ * be combined with other payment changes).
  */
 export function postRefundLedger(
   tx: Transaction,
   refundId: string,
   payment: PaymentDoc,
   refundedBefore: number,
-  amountMinor: number
-): { refundedMinor: number; status: PaymentStatus } {
+  amountMinor: number,
+  chargesPart = 0
+): { refundedMinor: number; chargesRefundedMinor: number; status: PaymentStatus } {
   const remaining = payment.amountMinor - refundedBefore;
   if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0 || amountMinor > remaining) {
     throw new Error(`Refund ${refundId} of ${amountMinor} exceeds refundable ${remaining}`);
   }
-  const { commissionReversal } = refundSplit(payment.amountMinor, payment.commissionMinor ?? 0, refundedBefore, amountMinor);
+  const charges = payment.chargesMinor ?? 0;
+  const chargesBefore = payment.chargesRefundedMinor ?? 0;
+  const ticketPaid = payment.amountMinor - charges;
+  const ticketBefore = refundedBefore - chargesBefore;
+  const ticketPart = amountMinor - chargesPart;
+  if (!Number.isSafeInteger(chargesPart) || chargesPart < 0 || chargesPart > charges - chargesBefore || ticketPart > ticketPaid - ticketBefore) {
+    throw new Error(`Refund ${refundId}: charges part ${chargesPart} doesn't fit payment ${payment.id}`);
+  }
+  const { commissionReversal } = refundSplit(ticketPaid, payment.commissionMinor ?? 0, ticketBefore, ticketPart);
   postLedger(
     tx,
     `ref_${refundId}`,
     "refund",
     { orgId: payment.orgId, eventId: payment.eventId, bookingId: payment.bookingId, paymentId: payment.id, refundId },
-    refundLines(amountMinor, commissionReversal),
-    { txnGrossMinor: amountMinor, txnCommissionMinor: commissionReversal }
+    refundLines(amountMinor, commissionReversal, chargesPart),
+    { txnGrossMinor: ticketPart, txnCommissionMinor: commissionReversal }
   );
   const refundedMinor = refundedBefore + amountMinor;
-  return { refundedMinor, status: refundedMinor >= payment.amountMinor ? "refunded" : "partially-refunded" };
+  return {
+    refundedMinor,
+    chargesRefundedMinor: chargesBefore + chargesPart,
+    status: refundedMinor >= payment.amountMinor ? "refunded" : "partially-refunded",
+  };
+}
+
+/**
+ * How a refund of what's left on [payment] splits, for a customer
+ * cancellation at [percent] (refundable charges only) or a full return
+ * ([percent] 100 with `allCharges`, when the organizer or PULSE cancels).
+ */
+export function refundShare(payment: PaymentDoc, percent: number, allCharges: boolean): { amountMinor: number; chargesMinor: number } {
+  const charges = payment.chargesMinor ?? 0;
+  const chargesBefore = payment.chargesRefundedMinor ?? 0;
+  const ticketLeft = payment.amountMinor - charges - ((payment.refundedMinor ?? 0) - chargesBefore);
+  const chargesLeft = allCharges ? charges - chargesBefore : Math.max(0, (payment.refundableChargesMinor ?? 0) - chargesBefore);
+  const ticket = Math.floor((Math.max(0, ticketLeft) * percent) / 100);
+  const chargesMinor = Math.floor((chargesLeft * percent) / 100);
+  return { amountMinor: ticket + chargesMinor, chargesMinor };
 }
 
 /** Builds a new refund document (not yet written). */
@@ -58,6 +87,8 @@ export function newRefundDoc(
   p: PaymentDoc,
   a: {
     amountMinor: number;
+    /** Of amountMinor, customer charges returned. */
+    chargesMinor?: number;
     status: RefundDoc["status"];
     reason: RefundReason;
     requestedBy: string;
@@ -77,6 +108,7 @@ export function newRefundDoc(
     eventId: p.eventId,
     customerUid: p.customerUid,
     amountMinor: a.amountMinor,
+    chargesMinor: a.chargesMinor ?? 0,
     currency: p.currency,
     status: a.status,
     reason: a.reason,
@@ -104,9 +136,14 @@ export function approveRefundInTx(
   payment: PaymentDoc,
   opts: { create: boolean; decidedBy?: string | null }
 ): RefundDoc {
-  const patch = postRefundLedger(tx, refund.id, payment, payment.refundedMinor ?? 0, refund.amountMinor);
+  const patch = postRefundLedger(tx, refund.id, payment, payment.refundedMinor ?? 0, refund.amountMinor, refund.chargesMinor ?? 0);
   const now = serverNow();
-  tx.update(paymentRef(payment.id), { refundedMinor: patch.refundedMinor, status: patch.status, updatedAt: now });
+  tx.update(paymentRef(payment.id), {
+    refundedMinor: patch.refundedMinor,
+    chargesRefundedMinor: patch.chargesRefundedMinor,
+    status: patch.status,
+    updatedAt: now,
+  });
   const approved: RefundDoc = {
     ...refund,
     status: "approved",

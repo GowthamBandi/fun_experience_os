@@ -145,6 +145,16 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
+    // Customer charges on top of the ticket (functions/src/commerce/charges.ts):
+    // `platform` + `org_{orgId}` overrides. A signed-in customer reads them to
+    // show the fee before booking (the server computes what is actually paid);
+    // admins list them. Written only by setCustomerCharges.
+    match /customerCharges/{id} {
+      allow get: if signedIn();
+      allow list: if isAdmin() || isAuditor();
+      allow write: if false;
+    }
+
     // Organizer messages to attendees (messageEventAttendees): the organizer's
     // team and admins read them; written only by the function.
     match /eventMessages/{id} {

@@ -245,6 +245,32 @@ export async function decideSettlement(input: { requestId: string; settlementId:
   return call<{ settlementId: string; status: string }>(regional(), "decideSettlement", buildDecideSettlementPayload(input));
 }
 
+export async function adjustSettlement(
+  input:
+    | { requestId: string; settlementId: string; op: "add"; label: string; amountMinor: number; reason: string }
+    | { requestId: string; settlementId: string; op: "remove"; adjustmentId: string; reason: string },
+) {
+  return call<{ settlementId: string; netMinor: number; adjustmentsMinor: number; adjustments: number }>(regional(), "adjustSettlement", input);
+}
+
+/** Customer charges for [scope] ("platform" or an orgId); `charges: null` removes an organizer's override. */
+export async function setCustomerCharges(input: { requestId: string; scope: string; kind: "events" | "trips"; charges: object[] | null; note: string }) {
+  return call<{ scope: string; kind: string; charges: object[] | null }>(regional(), "setCustomerCharges", input);
+}
+
+/** Live list of a small admin-readable collection (e.g. customerCharges). */
+export function subscribeCollection(
+  collectionName: string,
+  observer: (rows: Array<{ id: string; data: Record<string, unknown> }>) => void,
+  onError: (message: string) => void,
+) {
+  return onSnapshot(
+    query(collection(getFirebaseClient().firestore, collectionName), limit(200)),
+    (snap) => observer(snap.docs.map((d) => ({ id: d.id, data: { ...d.data() } }))),
+    (error) => onError(error.message),
+  );
+}
+
 export async function adminCancelEvent(input: { requestId: string; eventId: string; reason: string }) {
   return call<Record<string, unknown>>(regional(), "adminCancelEvent", buildAdminCancelEventPayload(input));
 }

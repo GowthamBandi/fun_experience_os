@@ -52,11 +52,11 @@ describe("rules are frozen on the booking at reservation", () => {
     const { eventId } = await world({ cancellation: custom(), policy: "custom", startsInHours: 100, priceMinor: 50_000 });
     const early = await newCustomer();
     const b = await book(early, eventId);
-    expect(await quote(early, b.bookingId)).toEqual({ percent: 100, amountMinor: 50_000, reason: "policy:custom" });
+    expect(await quote(early, b.bookingId)).toEqual({ percent: 100, amountMinor: 50_000, chargesMinor: 0, reason: "policy:custom" });
 
     // The organizer switches to "No cancellations".
     await db().doc(`events/${eventId}`).update({ cancellation: presetRules("none"), cancellationPolicy: "none" });
-    expect(await quote(early, b.bookingId)).toEqual({ percent: 100, amountMinor: 50_000, reason: "policy:custom" });
+    expect(await quote(early, b.bookingId)).toEqual({ percent: 100, amountMinor: 50_000, chargesMinor: 0, reason: "policy:custom" });
 
     // A new booking agrees to the new rules.
     const late = await newCustomer();
@@ -91,6 +91,7 @@ describe("old bookings and events (only the string) quote exactly as before", ()
     expect(q).toEqual({
       percent: pct,
       amountMinor: Math.floor((price * pct) / 100),
+      chargesMinor: 0,
       reason: pct === 0 ? `outside-policy:${policy}` : `policy:${policy}`,
     });
     const out = await cancel(uid, b.bookingId);
@@ -104,7 +105,7 @@ describe("custom tiers, no cancellations, cut-off", () => {
     const { eventId } = await world({ cancellation: custom(), policy: "custom", startsInHours: 48, priceMinor: 10_001 });
     const uid = await newCustomer();
     const b = await book(uid, eventId);
-    expect(await quote(uid, b.bookingId)).toEqual({ percent: 40, amountMinor: 4_000, reason: "policy:custom" });
+    expect(await quote(uid, b.bookingId)).toEqual({ percent: 40, amountMinor: 4_000, chargesMinor: 0, reason: "policy:custom" });
     const out = await cancel(uid, b.bookingId);
     expect(out.refund?.amountMinor).toBe(4_000);
     expect((await getDoc<Booking>(`bookings/${b.bookingId}`))!).toMatchObject({ status: "cancelled", refundedMinor: 4_000 });
@@ -149,7 +150,7 @@ describe("custom tiers, no cancellations, cut-off", () => {
     const far = await world({ cancellation: rules, policy: "custom", startsInHours: 30, priceMinor: 20_000 });
     const uid2 = await newCustomer();
     const b2 = await book(uid2, far.eventId);
-    expect(await quote(uid2, b2.bookingId)).toEqual({ percent: 50, amountMinor: 10_000, reason: "policy:custom" });
+    expect(await quote(uid2, b2.bookingId)).toEqual({ percent: 50, amountMinor: 10_000, chargesMinor: 0, reason: "policy:custom" });
   });
 
   test("an unpaid hold is released even under No cancellations", async () => {
@@ -167,7 +168,7 @@ describe("free bookings: no money, but allowed and the cut-off still decide", ()
     const uid = await newCustomer();
     const r = await reserve(uid, eventId);
     expect(r.status).toBe("confirmed");
-    expect(await quote(uid, r.bookingId)).toEqual({ percent: 0, amountMinor: 0, reason: "free-booking" });
+    expect(await quote(uid, r.bookingId)).toEqual({ percent: 0, amountMinor: 0, chargesMinor: 0, reason: "free-booking" });
     expect((await cancel(uid, r.bookingId)).refund).toBeNull();
     expect((await getDoc<{ remainingSellableCapacity: number }>(`events/${eventId}`))!.remainingSellableCapacity).toBe(1);
   });

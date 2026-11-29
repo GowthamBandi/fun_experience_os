@@ -90,6 +90,9 @@ export async function createPaymentOrder(uid: string, bookingId: string): Promis
       commissionBps: null,
       commissionMinor: null,
       refundedMinor: 0,
+      chargesMinor: booking.chargesMinor ?? 0,
+      refundableChargesMinor: booking.refundableChargesMinor ?? 0,
+      chargesRefundedMinor: 0,
       creatingUntil: Timestamp.fromMillis(now.toMillis() + CREATE_LEASE_MS),
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
@@ -423,7 +426,9 @@ export async function settleCapturedPayment(input: CaptureInput): Promise<Settle
       });
     }
     const bps = snapshotBps ?? 0;
-    const commissionMinor = commissionFor(payment.amountMinor, bps);
+    // Commission comes out of the ticket money only; customer charges are PULSE's.
+    const chargesMinor = payment.chargesMinor ?? 0;
+    const commissionMinor = commissionFor(payment.amountMinor - chargesMinor, bps);
     const captured: PaymentDoc = {
       ...payment,
       status: "captured",
@@ -435,8 +440,8 @@ export async function settleCapturedPayment(input: CaptureInput): Promise<Settle
       updatedAt: now,
     };
     const ledgerCtx = { orgId: payment.orgId, eventId: payment.eventId, bookingId: booking.id, paymentId: payment.id };
-    postLedger(tx, `cap_${payment.id}`, "capture", ledgerCtx, captureLines(payment.amountMinor, commissionMinor), {
-      txnGrossMinor: payment.amountMinor,
+    postLedger(tx, `cap_${payment.id}`, "capture", ledgerCtx, captureLines(payment.amountMinor, commissionMinor, chargesMinor), {
+      txnGrossMinor: payment.amountMinor - chargesMinor,
       txnCommissionMinor: commissionMinor,
     });
 
@@ -523,6 +528,7 @@ export async function settleCapturedPayment(input: CaptureInput): Promise<Settle
     const refundId = `orph_${payment.id}`;
     const refund = newRefundDoc(refundId, captured, {
       amountMinor: payment.amountMinor,
+      chargesMinor: payment.chargesMinor ?? 0,
       status: "approved",
       reason: "payment-orphaned",
       requestedBy: "system",

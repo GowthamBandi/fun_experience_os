@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
-import { Banknote, Check, Hammer, PauseCircle, PlayCircle } from "lucide-react";
+import { Banknote, Check, Hammer, MinusCircle, PauseCircle, PlayCircle, PlusCircle, Trash2 } from "lucide-react";
 import { Badge, Button, Card, CopyIdPill, DataTable, Drawer, Empty, ErrorState, PageHeader, Skeleton, SkeletonRows, Tabs, Truncated, type Column } from "@/components/pulse";
 import { ReadOnly } from "@/components/trust/TrustBits";
 import { PageContainer } from "@/components/shell/PageContainer";
@@ -12,12 +12,13 @@ import { CALLABLE_CAPABILITY, can } from "@/lib/console/capabilities";
 import { settlementOutcome } from "@/lib/console/outcomes";
 import { formatDate } from "@/lib/console/records";
 import { cn, inrMinor } from "@/lib/format";
-import { buildSettlement, decideSettlement } from "@/lib/governance-api";
+import { adjustSettlement, buildSettlement, decideSettlement } from "@/lib/governance-api";
 import { useNow } from "@/lib/hooks";
 import {
   BUILD_SETTLEMENT_CONSEQUENCE,
   SETTLEMENT_TABS,
   buildKey,
+  canAdjustSettlement,
   filterSettlements,
   needsSecondPayer,
   needsSettlementAction,
@@ -29,6 +30,7 @@ import {
   toSettlementRow,
   todayIst,
   who,
+  type SettlementAdjustmentRow,
   type SettlementRow,
   type SettlementTab,
 } from "@/lib/money-views";
@@ -293,12 +295,15 @@ function SettlementDrawer({
             ) : null}
             {needsSecondPayer(row) && !approvedByMe ? <Note>Above ₹50,000: the admin who approved it can’t also mark it paid.</Note> : null}
 
-            <section aria-label="Money split" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <section aria-label="Money split" className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               <MoneyTile label="Gross" value={inrMinor(row.grossMinor)} />
               <MoneyTile label="Commission" value={inrMinor(row.commissionMinor)} />
               <MoneyTile label="Refunds" value={inrMinor(row.refundsMinor)} />
+              <MoneyTile label="Adjustments" value={signedInr(row.adjustmentsMinor)} />
               <MoneyTile label="Net payable" value={net} strong />
             </section>
+
+            <Adjustments row={row} permitted={permitted} />
 
             <Fields label="Settlement details">
               <Field label="Ledger entries">{row.entryCount ?? "—"}</Field>
@@ -332,5 +337,117 @@ function SettlementDrawer({
       </Drawer>
       <DecisionSheet spec={spec} book={book.current} onClose={() => setAction(null)} />
     </>
+  );
+}
+
+const signedInr = (minor: number) => (minor === 0 ? inrMinor(0) : `${minor < 0 ? "−" : "+"}${inrMinor(Math.abs(minor))}`);
+
+/**
+ * Deductions (marketing fee, penalty…) and credits (goodwill bonus…) the
+ * admin adds before approving. The organizer sees each line with its reason.
+ */
+function Adjustments({ row, permitted }: { row: SettlementRow; permitted: boolean }) {
+  const book = useRef(new RequestIdBook("adjust"));
+  const [mode, setMode] = useState<"deduct" | "credit" | null>(null);
+  const [removing, setRemoving] = useState<SettlementAdjustmentRow | null>(null);
+  const [label, setLabel] = useState("");
+  const [rupees, setRupees] = useState("");
+  useEffect(() => {
+    setLabel("");
+    setRupees("");
+  }, [mode]);
+  const open = canAdjustSettlement(row);
+  const amount = Number(rupees.replace(/,/g, ""));
+  const validAmount = /^\d+(\.\d{1,2})?$/.test(rupees.trim().replace(/,/g, "")) && amount > 0 && amount <= 1_000_000;
+  const signed = Math.round(amount * 100) * (mode === "deduct" ? -1 : 1);
+  const after = (row.netMinor ?? 0) + (validAmount ? signed : 0);
+  const field = "field mt-1.5 h-11 w-full rounded-control px-3.5 text-[14px] text-text";
+
+  const addSpec: DecisionSpec | null = mode
+    ? {
+        idKey: `${row.id}|add|${mode}|${label.trim()}|${rupees.trim()}`,
+        title: mode === "deduct" ? "Add a deduction" : "Add a credit",
+        consequence:
+          mode === "deduct"
+            ? "Takes this amount off the organizer's payout. They see the name, amount and your reason on their settlement."
+            : "Adds this amount to the organizer's payout. They see the name, amount and your reason on their settlement.",
+        confirmLabel: mode === "deduct" ? "Add deduction" : "Add credit",
+        tone: mode === "deduct" ? "danger" : "volt",
+        reasonMin: 3,
+        reasonLabel: "Reason (the organizer sees this)",
+        validate: () =>
+          label.trim().length < 2 ? "Name the line (2–60 characters)." : !validAmount ? "Enter an amount from ₹0.01 to ₹10,00,000." : null,
+        fields: (
+          <div className="flex flex-col gap-4">
+            <label className="block">
+              <span className="text-[12px] font-semibold text-text-3">Name</span>
+              <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} placeholder={mode === "deduct" ? "Marketing fee" : "Goodwill bonus"} className={field} />
+            </label>
+            <label className="block">
+              <span className="text-[12px] font-semibold text-text-3">Amount (₹)</span>
+              <input value={rupees} onChange={(e) => setRupees(e.target.value)} inputMode="decimal" placeholder="500" className={cn(field, "num")} />
+            </label>
+            <p className="text-[13px] text-text-2">
+              Net payable becomes <span className="num font-semibold text-text">{inrMinor(after)}</span>
+              {after <= 0 ? <span className="text-warn"> · at ₹0 or less it can only be held</span> : null}
+            </p>
+          </div>
+        ),
+        execute: async (requestId, reason) => {
+          const r = await adjustSettlement({ requestId, settlementId: row.id, op: "add", label: label.trim(), amountMinor: signed, reason });
+          return { tone: "ok", title: mode === "deduct" ? "Deduction added" : "Credit added", body: `Net payable is now ${inrMinor(r.netMinor)}.` };
+        },
+      }
+    : null;
+
+  const removeSpec: DecisionSpec | null = removing
+    ? {
+        idKey: `${row.id}|remove|${removing.id}`,
+        title: `Remove ${removing.label}?`,
+        consequence: `Takes "${removing.label}" (${signedInr(removing.amountMinor)}) off this settlement and recomputes the net.`,
+        confirmLabel: "Remove",
+        tone: "danger",
+        reasonMin: 3,
+        execute: async (requestId, reason) => {
+          const r = await adjustSettlement({ requestId, settlementId: row.id, op: "remove", adjustmentId: removing.id, reason });
+          return { tone: "ok", title: "Adjustment removed", body: `Net payable is now ${inrMinor(r.netMinor)}.` };
+        },
+      }
+    : null;
+
+  return (
+    <section aria-label="Deductions and credits" className="flex flex-col gap-3">
+      <SectionTitle>Deductions &amp; credits</SectionTitle>
+      {row.adjustments.length === 0 ? (
+        <p className="text-[13px] text-text-3">None. Add a charge (marketing fee, penalty) or a credit (bonus) before approving.</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-line-soft rounded-control border border-line-soft">
+          {row.adjustments.map((a) => (
+            <li key={a.id} className="flex items-start gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-[14px] font-semibold text-text">{a.label}</p>
+                <p className="mt-0.5 text-[12px] text-text-3">{a.reason}</p>
+              </div>
+              <span className={cn("num font-display text-[15px] font-bold", a.amountMinor < 0 ? "text-err" : "text-ok")}>{signedInr(a.amountMinor)}</span>
+              {permitted && open ? (
+                <button type="button" aria-label={`Remove ${a.label}`} onClick={() => setRemoving(a)} className="rounded-control p-1.5 text-text-3 hover:bg-white/5 hover:text-err">
+                  <Trash2 aria-hidden className="h-4 w-4" />
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {permitted && open ? (
+        <div className="flex flex-wrap gap-2" data-testid="settlement-adjust">
+          <Button variant="ghost" icon={<MinusCircle />} onClick={() => setMode("deduct")}>Add deduction</Button>
+          <Button variant="ghost" icon={<PlusCircle />} onClick={() => setMode("credit")}>Add credit</Button>
+        </div>
+      ) : row.status === "approved" && permitted ? (
+        <p className="text-[12px] text-text-3">Approved settlements are locked. Put it on hold to add or remove a line.</p>
+      ) : null}
+      <DecisionSheet spec={addSpec} book={book.current} onClose={() => setMode(null)} />
+      <DecisionSheet spec={removeSpec} book={book.current} onClose={() => setRemoving(null)} />
+    </section>
   );
 }

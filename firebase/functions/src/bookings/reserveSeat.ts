@@ -23,6 +23,7 @@
  * ADR-0005 (customer checks, free events confirmed with tickets at once).
  */
 
+import { chargesFor, computeCharges, type ChargeLine } from "../commerce/charges";
 import { aliasProblem } from "./alias";
 import { Transaction, Timestamp, type DocumentReference } from "firebase-admin/firestore";
 import {
@@ -88,7 +89,13 @@ export interface ReserveSeatResult {
   status: "held" | "confirmed";
   holdExpiresAt: string | null;
   spots: number;
+  /** Everything the customer pays: tickets + charges. */
   amountMinor: number;
+  /** Tickets only (price × spots). */
+  ticketMinor: number;
+  /** PULSE's customer charges on top (platform fee …). */
+  charges: ChargeLine[];
+  chargesMinor: number;
   currency: string;
   ticketIds: string[];
   remainingSellableCapacity: number;
@@ -128,7 +135,14 @@ export interface BookingDoc {
   kind: SeatRequestKind;
   bookingType: "individual" | "complimentary";
   status: "held" | "confirmed" | "expired" | "cancelled" | "payment-orphaned" | "completed";
+  /** Everything the customer pays: ticketMinor + chargesMinor. */
   amountMinor: number;
+  /** Price × spots. Absent on bookings made before customer charges (= amountMinor). */
+  ticketMinor?: number;
+  /** Customer charges frozen at reservation (commerce/charges.ts). */
+  charges?: ChargeLine[];
+  chargesMinor?: number;
+  refundableChargesMinor?: number;
   currency: string;
   holdExpiresAt: Timestamp | null;
   eligibility: { ageVerifiedOk: boolean; genderOk: boolean } | null;
@@ -336,8 +350,13 @@ export async function reserveSeat(cmd: ReserveSeatCommand): Promise<ReserveSeatR
         });
       }
       const isComp = cmd.kind === "complimentary";
-      const amountMinor = isComp ? 0 : priceMinor * spots;
+      const ticketMinor = isComp ? 0 : priceMinor * spots;
       let commissionBps: number | null = null;
+      let charged = { lines: [] as ChargeLine[], totalMinor: 0, refundableMinor: 0 };
+      if (ticketMinor > 0) {
+        charged = computeCharges(await chargesFor(tx, event.orgId ?? null, "events"), ticketMinor, spots);
+      }
+      const amountMinor = ticketMinor + charged.totalMinor;
       if (amountMinor > 0) {
         const commercial = await tx.get(db().collection(COLLECTIONS.eventCommercials).doc(cmd.eventId));
         const bps = commercial.data()?.commissionBps;
@@ -463,6 +482,10 @@ export async function reserveSeat(cmd: ReserveSeatCommand): Promise<ReserveSeatR
         bookingType: isComp ? "complimentary" : "individual",
         status: confirmedNow ? "confirmed" : "held",
         amountMinor,
+        ticketMinor,
+        charges: charged.lines,
+        chargesMinor: charged.totalMinor,
+        refundableChargesMinor: charged.refundableMinor,
         currency: event.currency ?? "INR",
         holdExpiresAt,
         eligibility: eligibilitySnapshot,
@@ -500,6 +523,9 @@ export async function reserveSeat(cmd: ReserveSeatCommand): Promise<ReserveSeatR
         holdExpiresAt: holdExpiresAt ? holdExpiresAt.toDate().toISOString() : null,
         spots,
         amountMinor,
+        ticketMinor,
+        charges: charged.lines,
+        chargesMinor: charged.totalMinor,
         currency: booking.currency,
         ticketIds,
         remainingSellableCapacity: projection.remainingSellableCapacity,

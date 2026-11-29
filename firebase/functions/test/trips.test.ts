@@ -839,3 +839,73 @@ describe("trip balance: reminders, then cancellation", () => {
     expect((await booking(r.bookingId)).status).toBe("confirmed");
   });
 });
+
+describe("customer charges on trips", () => {
+  /** 2% of the trip total (refundable) + ₹200 per booking (not refundable), for this org only. */
+  async function chargedTrip() {
+    const w = await liveTrip();
+    await call(commerce.setCustomerCharges, {
+      requestId: rid(), scope: w.orgId, kind: "trips", note: "Trip fees",
+      charges: [
+        { label: "Platform fee", basis: "percent", bps: 200, refundable: true },
+        { label: "Booking fee", basis: "per-booking", amountMinor: 20_000, refundable: false },
+      ],
+    }, adminCtx("admin-a"));
+    return w;
+  }
+  const paymentsOf = async (bookingId: string) =>
+    (await db().collection("tripPayments").where("bookingId", "==", bookingId).get()).docs.map((d) => d.data());
+  const ledgerOf = async (bookingId: string) =>
+    (await db().collection("ledgerEntries").where("bookingId", "==", bookingId).get()).docs.map((d) => d.data() as Entry);
+
+  test("charges go on top, are paid with the first payment, and never reach the organizer", async () => {
+    const w = await chargedTrip();
+    const cust = uniq("cust");
+    // 2 × ₹8,000 quad + 5% GST = ₹16,800; 2% = ₹336; + ₹200 → ₹536 of charges.
+    const r = await call<{ bookingId: string; amountDue: number }>(trips.reserveTripSeats, reserveInput(w), phoneCtx(cust));
+    expect(r.amountDue).toBe(4_000 + 536);
+    expect((await booking(r.bookingId)).quote).toMatchObject({ charges: 536, total: 16_800 + 536, dueNow: 4_536 });
+    await pay(cust, r.bookingId);
+    const [initial] = await paymentsOf(r.bookingId);
+    expect(initial).toMatchObject({ amountMinor: 453_600, chargesMinor: 53_600, refundableChargesMinor: 33_600, commissionMinor: commissionFor(400_000, BPS) });
+    const entries = await ledgerOf(r.bookingId);
+    expectBalanced(entries);
+    expect(sum(entries, "platform_charges", "credit")).toBe(53_600);
+    expect(sum(entries, "organizer_payable", "credit")).toBe(400_000 - commissionFor(400_000, BPS));
+
+    // The balance is ticket money only.
+    const bal = await pay(cust, r.bookingId, trips.payTripBalance);
+    expect(bal.order.amountMinor).toBe(1_280_000);
+    expect((await paymentsOf(r.bookingId)).find((p) => p.kind === "balance")).toMatchObject({ chargesMinor: 0 });
+    // The organizer's manifest shows their own money, without PULSE's charges.
+    const m = await call<{ entries: Array<{ bookingId: string; total: number; paid: number }> }>(
+      trips.getTripManifest, { orgId: w.orgId, departureId: w.d1 }, phoneCtx(w.owner));
+    expect(m.entries.find((b) => b.bookingId === r.bookingId)).toMatchObject({ total: 16_800, paid: 16_800 });
+  });
+
+  test("a customer cancellation returns refundable charges only; a cancelled departure returns everything", async () => {
+    const w = await chargedTrip();
+    const a = uniq("cust");
+    const b = uniq("cust");
+    const ra = await book(w, a);
+    const rb = await book(w, b);
+
+    await call(trips.cancelTripBooking, { requestId: rid(), bookingId: ra.bookingId }, phoneCtx(a));
+    const days = Math.floor(((await booking(ra.bookingId)).departureStart.toMillis() - Date.now()) / DAY);
+    const pct = refundPercent("standard", days);
+    const expected = Math.round((4_000 * pct) / 100) + Math.round((336 * pct) / 100);
+    expect((await booking(ra.bookingId)).refund).toBe(expected);
+    const ea = await ledgerOf(ra.bookingId);
+    expectBalanced(ea);
+    // The ₹200 booking fee is never refunded to a customer who cancels.
+    expect(sum(ea, "platform_charges", "credit") - sum(ea, "platform_charges", "debit")).toBe(53_600 - Math.round((336 * pct) / 100) * 100);
+
+    await call(trips.cancelDeparture, { requestId: rid(), orgId: w.orgId, departureId: w.d1, reason: "Landslide on the ghat road" }, phoneCtx(w.owner));
+    expect((await booking(rb.bookingId)).refund).toBe(4_536);
+    const eb = await ledgerOf(rb.bookingId);
+    expectBalanced(eb);
+    expect(sum(eb, "platform_charges", "credit") - sum(eb, "platform_charges", "debit")).toBe(0);
+    const refunds = (await db().collection("tripRefunds").where("bookingId", "==", rb.bookingId).get()).docs.map((d) => d.data());
+    expect(refunds).toEqual([expect.objectContaining({ amountMinor: 453_600, chargesMinor: 53_600 })]);
+  });
+});

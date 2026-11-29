@@ -18,6 +18,12 @@ export interface PaymentDoc {
   commissionBps: number | null;
   commissionMinor: number | null;
   refundedMinor: number;
+  /** Customer charges inside amountMinor (commerce/charges.ts); 0/absent before charges existed. */
+  chargesMinor?: number;
+  /** Of chargesMinor, what a customer cancellation may return. */
+  refundableChargesMinor?: number;
+  /** Of refundedMinor, how much returned charges. */
+  chargesRefundedMinor?: number;
   creatingUntil?: Timestamp | null;
   riskFlag?: string | null;
   lastError?: string | null;
@@ -50,6 +56,8 @@ export interface RefundDoc {
   eventId: string;
   customerUid: string;
   amountMinor: number;
+  /** Of amountMinor, how much returns customer charges (PULSE's, not the organizer's). */
+  chargesMinor?: number;
   currency: string;
   status: RefundStatus;
   reason: RefundReason;

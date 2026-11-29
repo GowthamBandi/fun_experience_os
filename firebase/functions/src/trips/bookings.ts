@@ -32,8 +32,9 @@ import { claimAllows, providerPaymentRef, raiseRiskAlert, writeClaim } from "../
 import { requireProviderCapture } from "../commerce/payments";
 import {
   BALANCE_DUE_DAYS, DAY_MS, DIETS, MAX_TRAVELLERS_PER_BOOKING, TRAVELLER_GENDERS,
-  contentOf, daysUntil, depositPerPerson, quoteTrip, refundPercent, tripReference, type TripQuote,
+  contentOf, daysUntil, depositPerPerson, quoteTrip, refundPercent, tripReference, withCharges, type TripQuote,
 } from "./model";
+import { chargesFor, computeCharges, type ChargeLine } from "../commerce/charges";
 import { T, departureRef, travellerRef, tripBookingRef, tripPaymentRef, tripRefundRef, tripRef, waitlistRef } from "./refs";
 
 export type TripBookingStatus = "held" | "confirmed" | "expired" | "cancelled";
@@ -57,6 +58,10 @@ export interface TripBookingDoc {
   pickupId: string;
   dropId: string | null;
   quote: TripQuote;
+  /** Customer charges frozen at reservation (paise lines); their total is quote.charges rupees. */
+  charges?: ChargeLine[];
+  /** Rupees of quote.charges a customer cancellation may return. */
+  refundableCharges?: number;
   payments: TripPaymentLine[];
   /** Whole rupees captured so far. */
   paid: number;
@@ -92,6 +97,10 @@ export interface TripPaymentDoc {
   currency: string;
   status: "creating" | "created" | "captured" | "failed" | "refunded" | "partially-refunded";
   refundedMinor: number;
+  /** Customer charges inside amountMinor (the first payment carries them all). */
+  chargesMinor?: number;
+  refundableChargesMinor?: number;
+  chargesRefundedMinor?: number;
   /** Set at capture, when the capture is posted to the ledger. */
   commissionBps?: number | null;
   commissionMinor?: number | null;
@@ -109,6 +118,8 @@ export interface TripRefundDoc {
   tripId: string;
   customerUid: string;
   amountMinor: number;
+  /** Of amountMinor, customer charges returned. */
+  chargesMinor?: number;
   currency: string;
   /** under-review: a duplicate capture held for an admin; never sent automatically. */
   status: "under-review" | "approved" | "processing" | "completed" | "failed";
@@ -328,10 +339,12 @@ export async function reserveTripSeatsCommand(uid: string, data: unknown) {
 
     // The balance is due 15 days out, so later bookings pay in full.
     const payInFull = payInFullAsked || daysUntil(startMs, nowMs) <= BALANCE_DUE_DAYS;
-    const quote = quoteTrip({
+    const base = quoteTrip({
       room, priceDelta: (dep.priceDelta as number) ?? 0, travellers, addOns: c.addOns, addOnIds,
       depositPerPerson: depositPerPerson(c), payInFull,
     });
+    const charged = computeCharges(await chargesFor(tx, trip.orgId as string, "trips"), base.total * 100, travellers);
+    const quote = withCharges(base, charged.totalMinor / 100);
     if (!(quote.dueNow > 0)) throw precondition("This booking doesn't need a payment.");
 
     const ref = db().collection(T.tripBookings).doc();
@@ -354,6 +367,8 @@ export async function reserveTripSeatsCommand(uid: string, data: unknown) {
       pickupId,
       dropId,
       quote,
+      charges: charged.lines,
+      refundableCharges: charged.refundableMinor / 100,
       payments: [],
       paid: 0,
       openPaymentId: null,
@@ -465,6 +480,10 @@ export async function createTripOrder(uid: string, bookingId: string, purpose: "
       currency: CURRENCY,
       status: "creating",
       refundedMinor: 0,
+      // The first payment carries every customer charge; the balance is ticket money only.
+      chargesMinor: purpose === "initial" ? (b.quote.charges ?? 0) * 100 : 0,
+      refundableChargesMinor: purpose === "initial" ? (b.refundableCharges ?? 0) * 100 : 0,
+      chargesRefundedMinor: 0,
       creatingUntil: Timestamp.fromMillis(now.toMillis() + CREATE_LEASE_MS),
       createdAt: reuseId ? cur!.createdAt : now,
       updatedAt: now,
@@ -557,12 +576,12 @@ export interface TripSettleResult { outcome: TripSettleOutcome; bookingId: strin
 
 function newRefund(
   id: string, p: TripPaymentDoc, amountMinor: number, reason: TripRefundDoc["reason"], ledgerPosted: boolean, providerPaymentId?: string,
-  status: TripRefundDoc["status"] = "approved"
+  status: TripRefundDoc["status"] = "approved", chargesMinor = 0
 ): TripRefundDoc {
   const now = serverNow();
   return {
     id, bookingId: p.bookingId, paymentId: p.id, orgId: p.orgId, tripId: p.tripId, customerUid: p.customerUid,
-    amountMinor, currency: p.currency, status, reason,
+    amountMinor, chargesMinor, currency: p.currency, status, reason,
     providerPaymentId: providerPaymentId ?? p.providerPaymentId, providerRefundId: null, lastError: null, ledgerPosted,
     createdAt: now, updatedAt: now,
   };
@@ -573,11 +592,17 @@ function newRefund(
  * refundedMinor is [refundedBefore]), as commerce/refundCore.ts does. A
  * payment captured before trips posted to the ledger has nothing to reverse.
  */
-function postTripRefundLedger(tx: Transaction, refundId: string, p: TripPaymentDoc, refundedBefore: number, amountMinor: number): boolean {
+function postTripRefundLedger(
+  tx: Transaction, refundId: string, p: TripPaymentDoc, refundedBefore: number, amountMinor: number, chargesPart = 0
+): boolean {
   if (typeof p.commissionMinor !== "number") return false;
-  const { commissionReversal } = refundSplit(p.amountMinor, p.commissionMinor, refundedBefore, amountMinor);
-  postLedger(tx, `tref_${refundId}`, "refund", ledgerCtx(p, refundId), refundLines(amountMinor, commissionReversal), {
-    txnGrossMinor: amountMinor,
+  const charges = p.chargesMinor ?? 0;
+  const ticketPaid = p.amountMinor - charges;
+  const ticketBefore = refundedBefore - (p.chargesRefundedMinor ?? 0);
+  const ticketPart = amountMinor - chargesPart;
+  const { commissionReversal } = refundSplit(ticketPaid, p.commissionMinor, ticketBefore, ticketPart);
+  postLedger(tx, `tref_${refundId}`, "refund", ledgerCtx(p, refundId), refundLines(amountMinor, commissionReversal, chargesPart), {
+    txnGrossMinor: ticketPart,
     txnCommissionMinor: commissionReversal,
   });
   return true;
@@ -660,7 +685,9 @@ export async function settleTripCapture(input: TripCaptureInput): Promise<TripSe
     // but it is never silent.
     const snapshotBps = validBps(b.commissionBps) ? b.commissionBps : await approvedCommissionBps(tx, payment.orgId);
     const bps = snapshotBps ?? 0;
-    const commissionMinor = commissionFor(payment.amountMinor, bps);
+    // Commission comes out of the ticket money only; customer charges are PULSE's.
+    const chargesMinor = payment.chargesMinor ?? 0;
+    const commissionMinor = commissionFor(payment.amountMinor - chargesMinor, bps);
     const captured: TripPaymentDoc = {
       ...payment, status: "captured", providerPaymentId: input.providerPaymentId,
       providerOrderId: payment.providerOrderId ?? input.providerOrderId, commissionBps: bps, commissionMinor,
@@ -712,8 +739,8 @@ export async function settleTripCapture(input: TripCaptureInput): Promise<TripSe
         detail: { tripPaymentId: payment.id, tripBookingId: b.id, tripId: payment.tripId, amountMinor: payment.amountMinor },
       });
     }
-    postLedger(tx, `tcap_${payment.id}`, "capture", ledgerCtx(payment), captureLines(payment.amountMinor, commissionMinor), {
-      txnGrossMinor: payment.amountMinor,
+    postLedger(tx, `tcap_${payment.id}`, "capture", ledgerCtx(payment), captureLines(payment.amountMinor, commissionMinor, chargesMinor), {
+      txnGrossMinor: payment.amountMinor - chargesMinor,
       txnCommissionMinor: commissionMinor,
     });
 
@@ -798,26 +825,44 @@ export function allocateRefunds(
   payments: TripPaymentDoc[],
   amountMinor: number,
   reason: TripRefundDoc["reason"],
-  tag: string
+  tag: string,
+  /** Of amountMinor, customer charges to return (taken from the payment(s) that carried them). */
+  chargesMinor = 0
 ): string[] {
-  let left = amountMinor;
-  const ids: string[] = [];
   const now = serverNow();
   const sorted = payments
     .filter((p) => p.status === "captured" || p.status === "partially-refunded")
     .sort((a, b) => (b.capturedAt?.toMillis() ?? 0) - (a.capturedAt?.toMillis() ?? 0));
-  for (const p of sorted) {
-    if (left <= 0) break;
-    const refundable = p.amountMinor - (p.refundedMinor ?? 0);
-    const amount = Math.min(refundable, left);
+  const chargesLeftOf = (p: TripPaymentDoc) => (p.chargesMinor ?? 0) - (p.chargesRefundedMinor ?? 0);
+  const ticketLeftOf = (p: TripPaymentDoc) => p.amountMinor - (p.chargesMinor ?? 0) - ((p.refundedMinor ?? 0) - (p.chargesRefundedMinor ?? 0));
+  // Plan each payment's part: charges first from the payments that carried them, then ticket money newest first.
+  let chargesLeft = chargesMinor;
+  let ticketLeft = amountMinor - chargesMinor;
+  const plan = sorted.map((p) => {
+    const c = Math.min(Math.max(0, chargesLeftOf(p)), chargesLeft);
+    chargesLeft -= c;
+    return { p, charges: c, ticket: 0 };
+  });
+  for (const x of plan) {
+    const t = Math.min(Math.max(0, ticketLeftOf(x.p)), ticketLeft);
+    x.ticket = t;
+    ticketLeft -= t;
+  }
+  const ids: string[] = [];
+  for (const { p, charges, ticket } of plan) {
+    const amount = charges + ticket;
     if (amount <= 0) continue;
     const id = `${tag}_${p.id}`.slice(0, 140);
-    const ledgerPosted = postTripRefundLedger(tx, id, p, p.refundedMinor ?? 0, amount);
-    tx.create(tripRefundRef(id), newRefund(id, p, amount, reason, ledgerPosted));
+    const ledgerPosted = postTripRefundLedger(tx, id, p, p.refundedMinor ?? 0, amount, charges);
+    tx.create(tripRefundRef(id), newRefund(id, p, amount, reason, ledgerPosted, undefined, "approved", charges));
     const refunded = (p.refundedMinor ?? 0) + amount;
-    tx.update(tripPaymentRef(p.id), { refundedMinor: refunded, status: refunded >= p.amountMinor ? "refunded" : "partially-refunded", updatedAt: now });
+    tx.update(tripPaymentRef(p.id), {
+      refundedMinor: refunded,
+      chargesRefundedMinor: (p.chargesRefundedMinor ?? 0) + charges,
+      status: refunded >= p.amountMinor ? "refunded" : "partially-refunded",
+      updatedAt: now,
+    });
     ids.push(id);
-    left -= amount;
   }
   return ids;
 }
@@ -955,9 +1000,14 @@ export async function cancelTripBookingInTx(
   if (b.status === "confirmed" && b.paid > 0) {
     const preset = tSnap.exists ? contentOf(tSnap.data()!).refund : "standard";
     const pct = refundPercent(preset, daysUntil(b.departureStart.toMillis(), nowMs));
-    refund = Math.round((b.paid * pct) / 100);
+    // Ticket money at the policy percent; of PULSE's charges only the refundable ones, at the same percent.
+    const pays = paySnap.docs.map((x) => x.data() as TripPaymentDoc);
+    const chargesPaid = pays.filter((p) => p.status === "captured" || p.status === "partially-refunded").reduce((t, p) => t + (p.chargesMinor ?? 0), 0) / 100;
+    const refundableCharges = Math.min(chargesPaid, b.refundableCharges ?? 0);
+    const chargesBack = Math.round((refundableCharges * pct) / 100);
+    refund = Math.round(((b.paid - chargesPaid) * pct) / 100) + chargesBack;
     if (refund > 0) {
-      refundIds = allocateRefunds(tx, paySnap.docs.map((x) => x.data() as TripPaymentDoc), refund * 100, "customer-cancellation", `cxl_${bookingId}`);
+      refundIds = allocateRefunds(tx, pays, refund * 100, "customer-cancellation", `cxl_${bookingId}`, chargesBack * 100);
     }
   }
   if (dSnap.exists) tx.update(departureRef(b.departureId), { ...release(dSnap.data()!, b.roomId, b.travellers), updatedAt: now });

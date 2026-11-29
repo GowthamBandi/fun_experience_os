@@ -188,7 +188,12 @@ export async function cancelDepartureCommand(uid: string, data: unknown) {
       affected++;
       // Everyone gets back everything they paid.
       const refund = b.status === "confirmed" ? b.paid : 0;
-      if (refund > 0) refundIds.push(...allocateRefunds(tx, byBooking.get(b.id) ?? [], refund * 100, "departure-cancelled", `dc_${b.id}`));
+      // The organizer called it off: every charge comes back too.
+      const pays = byBooking.get(b.id) ?? [];
+      const charges = pays
+        .filter((p) => p.status === "captured" || p.status === "partially-refunded")
+        .reduce((t, p) => t + (p.chargesMinor ?? 0) - (p.chargesRefundedMinor ?? 0), 0);
+      if (refund > 0) refundIds.push(...allocateRefunds(tx, pays, refund * 100, "departure-cancelled", `dc_${b.id}`, charges));
       tx.update(s.ref, {
         status: "cancelled", refund, cancelledByOrganizer: true, holdExpiresAt: null, cancelledAt: now, cancelledBy: uid, updatedAt: now,
       });
@@ -313,8 +318,9 @@ export async function getTripManifestQuery(uid: string, data: unknown) {
       pickupId: b.pickupId,
       dropId: b.dropId,
       addOnIds: b.addOnIds,
-      total: b.quote.total,
-      paid: b.paid,
+      // The organizer's view: PULSE's customer charges (paid with the first payment) aren't theirs.
+      total: b.quote.total - (b.quote.charges ?? 0),
+      paid: Math.max(0, b.paid - (b.paid > 0 ? b.quote.charges ?? 0 : 0)),
       people: b.people,
       emergencyName: b.emergencyName,
       emergencyPhone: b.emergencyPhone,
