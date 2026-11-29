@@ -48,6 +48,16 @@ settlements orgId+status) → functions (`proposeCustomerCharges`, `decideCustom
 Emulator tip: never run two emulator suites for this project at once (the CLI crashes with
 "An unexpected error has occurred"); tests use `--config firebase.verify.json`.
 
+**Deployed to staging 29 Nov (from 4db7f6c / app 69b9287):** TOTP two-factor allowed on staging
+Auth (Identity Platform, TOTP provider ENABLED; SMS MFA stays off) → firestore:indexes → 105 functions
+(everything that was on staging + proposeCustomerCharges, decideCustomerCharges, setFeeWaiver,
+applyScheduledCharges, adjustSettlement, setPayoutTaxes, buildPayoutFile, runSettlementCycle) →
+firestore:rules + storage rules → hosting (legal pages). This also put the A1 admin two-factor and the
+P0 payment fixes live on staging. Still NOT deployed: the Razorpay-bound functions and decideTripRefund
+(need RAZORPAY_* secrets). The Platform Owner must set up an authenticator app at the next console
+sign-in (the console shows a one-time setup screen). Charges, GST and payout taxes are empty/off on
+staging until an admin sets them.
+
 ## What's here
 
 | Path | What |
