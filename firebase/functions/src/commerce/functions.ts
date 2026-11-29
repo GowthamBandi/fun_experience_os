@@ -25,8 +25,12 @@ import {
 } from "./refunds";
 import { scanTicket as scanTicketSvc } from "./scan";
 import { checkInManually as checkInManuallySvc, listEventAttendees as listEventAttendeesSvc } from "./checkin";
+import { buildPayoutFile as buildPayoutFileSvc, runSettlementCycle as runSettlementCycleSvc, setPayoutTaxes as setPayoutTaxesSvc } from "./settlementCycle";
 import { adjustSettlement as adjustSettlementSvc, buildSettlement as buildSettlementSvc, decideSettlement as decideSettlementSvc } from "./settlements";
-import { CHARGE_KINDS, parseCharges, setCustomerCharges as setCustomerChargesSvc } from "./charges";
+import {
+  CATEGORY_RE, CHARGE_KINDS, applyScheduledCharges as applyScheduledChargesSvc, decideCustomerCharges as decideCustomerChargesSvc,
+  parseCharges, parseGstBps, proposeCustomerCharges as proposeCustomerChargesSvc, setFeeWaiver as setFeeWaiverSvc, type ChargeScopeInput,
+} from "./charges";
 import { releaseExpiredHolds as releaseExpiredHoldsSvc } from "./holds";
 import { PAYOUT_CADENCES, decideCommercialAgreement as decideCommercialAgreementSvc, proposeCommercialAgreement as proposeCommercialAgreementSvc } from "./agreements";
 import { REFUND_ATTEMPT_WORST_MS, retryApprovedRefunds } from "./refundCore";
@@ -240,7 +244,7 @@ export const decideSettlement = callable(async (data, context) => {
   return decideSettlementSvc(admin, {
     requestId: requestId(d.requestId),
     settlementId: compositeId(d.settlementId, "settlementId"),
-    action: oneOf(d.action, "action", ["approve", "hold", "release-hold", "mark-paid"] as const),
+    action: oneOf(d.action, "action", ["approve", "hold", "release-hold", "mark-paid", "carry-forward"] as const),
     note: str(d.note, "Note", 3, 500),
     payoutReference: optStr(d.payoutReference, "payoutReference", 100),
   });
@@ -250,7 +254,7 @@ export const decideSettlement = callable(async (data, context) => {
 export const adjustSettlement = callable(async (data, context) => {
   const admin = requireAdmin(context, "settlements.adjust");
   const d = obj(data);
-  const op = oneOf(d.op, "op", ["add", "remove"] as const);
+  const op = oneOf(d.op, "op", ["add", "remove", "confirm"] as const);
   const base = {
     requestId: requestId(d.requestId),
     settlementId: compositeId(d.settlementId, "settlementId"),
@@ -261,19 +265,69 @@ export const adjustSettlement = callable(async (data, context) => {
     : adjustSettlementSvc(admin, { ...base, op, adjustmentId: str(d.adjustmentId, "adjustmentId", 1, 60) });
 });
 
-/** Admin: what customers pay on top of the ticket (platform default, or one organizer's override). */
-export const setCustomerCharges = callable(async (data, context) => {
-  const admin = requireAdmin(context, "charges.manage");
+function chargeScope(raw: unknown): ChargeScopeInput {
+  if (raw === "platform") return { type: "platform" };
+  const d = obj(raw);
+  if (d.type === "organizer") return { type: "organizer", orgId: docId(d.orgId, "orgId") };
+  if (d.type === "category") {
+    const category = str(d.category, "category", 2, 40);
+    if (!CATEGORY_RE.test(category)) throw new DomainError("INVALID_INPUT", "Pick a category.");
+    return { type: "category", category };
+  }
+  throw new DomainError("INVALID_INPUT", "Say which charges to change: platform, organizer or category.");
+}
+
+/** Admin: proposes what customers pay on top of the ticket (a different admin approves). */
+export const proposeCustomerCharges = callable(async (data, context) => {
+  const admin = requireAdmin(context, "charges.propose");
   const d = obj(data);
-  const scope = d.scope === "platform" ? "platform" : docId(d.scope, "scope");
-  return setCustomerChargesSvc(admin, {
+  const from = d.effectiveFrom === null || d.effectiveFrom === undefined ? null : new Date(str(d.effectiveFrom, "effectiveFrom", 10, 40));
+  if (from && Number.isNaN(from.getTime())) throw new DomainError("INVALID_INPUT", "Pick a valid start date.");
+  return proposeCustomerChargesSvc(admin, {
     requestId: requestId(d.requestId),
-    scope,
+    scope: chargeScope(d.scope),
     kind: oneOf(d.kind, "kind", CHARGE_KINDS),
     charges: d.charges === null ? null : parseCharges(d.charges),
+    gstBps: d.gstBps === undefined || d.gstBps === null ? null : parseGstBps(d.gstBps),
+    effectiveFrom: from,
     note: str(d.note, "Note", 3, 500),
   });
 });
+
+/** Admin (not the proposer): approves or rejects a proposed charges change. */
+export const decideCustomerCharges = callable(async (data, context) => {
+  const admin = requireAdmin(context, "charges.decide");
+  const d = obj(data);
+  return decideCustomerChargesSvc(admin, {
+    requestId: requestId(d.requestId),
+    changeId: compositeId(d.changeId, "changeId"),
+    decision: oneOf(d.decision, "decision", ["approve", "reject"] as const),
+    note: str(d.note, "Note", 3, 500),
+  });
+});
+
+/** Admin: waives (or restores) PULSE's customer charges on one event or trip. */
+export const setFeeWaiver = callable(async (data, context) => {
+  const admin = requireAdmin(context, "charges.waive");
+  const d = obj(data);
+  return setFeeWaiverSvc(admin, {
+    requestId: requestId(d.requestId),
+    target: oneOf(d.target, "target", ["event", "trip"] as const),
+    id: docId(d.id, "id"),
+    waived: d.waived === true,
+    note: str(d.note, "Note", 3, 500),
+  });
+});
+
+/** Puts approved charges changes live on their start date. */
+export const applyScheduledCharges = functions
+  .region(REGION)
+  .runWith({ timeoutSeconds: 120 })
+  .pubsub.schedule("every 60 minutes")
+  .timeZone("Asia/Kolkata")
+  .onRun(async () => {
+    await runJob("applyScheduledCharges", { apply: () => applyScheduledChargesSvc() });
+  });
 
 /* --------------------------------------------------------- payout accounts */
 
@@ -311,6 +365,36 @@ export const revealPayoutAccount = callable(async (data, context) => {
   const d = obj(data);
   return revealPayoutAccountQuery(admin, { orgId: docId(d.orgId, "orgId"), reason: str(d.reason, "Reason", 5, 300) });
 }, { secrets: bind(PAYOUT) });
+
+/** Platform Owner: GST TCS / income-tax TDS held back on every new settlement (0 = off). */
+export const setPayoutTaxes = callable(async (data, context) => {
+  const admin = requireAdmin(context, "payouts.taxes");
+  const d = obj(data);
+  return setPayoutTaxesSvc(admin, {
+    requestId: requestId(d.requestId),
+    tcsBps: int(d.tcsBps, "tcsBps", 0, 500),
+    tdsBps: int(d.tdsBps, "tdsBps", 0, 500),
+    note: str(d.note, "Note", 3, 500),
+  });
+});
+
+/** Platform Owner: a bank bulk-transfer CSV for approved settlements (full account details, audited). */
+export const buildPayoutFile = callable(async (data, context) => {
+  const admin = requireAdmin(context, "payouts.file");
+  const d = obj(data);
+  const ids = Array.isArray(d.settlementIds) ? d.settlementIds.map((x) => compositeId(x, "settlementId")) : [];
+  return buildPayoutFileSvc(admin, { settlementIds: ids, reason: str(d.reason, "Reason", 5, 300) });
+}, { secrets: bind(PAYOUT) });
+
+/** Builds each organizer's settlement on its payout cadence (weekly / fortnightly / monthly). */
+export const runSettlementCycle = functions
+  .region(REGION)
+  .runWith({ timeoutSeconds: 540 })
+  .pubsub.schedule("0 6 * * *")
+  .timeZone("Asia/Kolkata")
+  .onRun(async () => {
+    await runJob("runSettlementCycle", { build: async () => ({ ...(await runSettlementCycleSvc()) }) });
+  });
 
 /* ------------------------------------------------------------------ HTTP */
 

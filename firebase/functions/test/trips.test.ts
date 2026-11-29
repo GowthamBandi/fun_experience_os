@@ -562,6 +562,38 @@ describe("ledger and settlement", () => {
     const dup = (await db().collection("tripRefunds").where("bookingId", "==", r.bookingId).get()).docs.map((d) => d.data());
     expect(dup).toEqual([expect.objectContaining({ reason: "duplicate-capture", ledgerPosted: false, status: "under-review", providerRefundId: null })]);
     expect((await db().doc(`riskAlerts/dup-capture_${secondPay}`).get()).data()).toMatchObject({ severity: "high" });
+
+    // An admin reviews it; a ₹4,000 deposit refund needs one admin.
+    const id = `dup_${secondPay}`;
+    expect(await callCode(trips.decideTripRefund, { requestId: rid(), refundId: id, decision: "approve", note: "Paid twice" }, phoneCtx(cust))).toBe("NOT_PERMITTED");
+    const out = await call<{ status: string }>(trips.decideTripRefund, { requestId: rid(), refundId: id, decision: "approve", note: "Customer paid twice" }, adminCtx("admin-a"));
+    expect(["approved", "processing", "completed"]).toContain(out.status);
+    expect(emulatorProvider().refundsFor(secondPay)).toHaveLength(1);
+    expect(await ledger("bookingId", r.bookingId)).toHaveLength(entries.length);
+    const n = await db().collection("userNotifications").where("recipientUid", "==", cust).where("kind", "==", "refund-update").get();
+    expect(n.size).toBe(1);
+  });
+
+  test("a large duplicate trip refund needs two admins; a rejected one is never sent", async () => {
+    const w = await liveTrip();
+    const cust = uniq("cust");
+    const r = await call<{ bookingId: string }>(trips.reserveTripSeats, reserveInput(w, { payInFull: true }), phoneCtx(cust));
+    const { order } = await pay(cust, r.bookingId);
+    expect(order.amountMinor).toBeGreaterThan(1_000_000);
+    const secondPay = fakePayId();
+    await deliverWebhook(capturedEvent({ providerPaymentId: secondPay, orderId: order.providerOrderId, paymentId: order.paymentId, amount: order.amountMinor }));
+    const id = `dup_${secondPay}`;
+    const first = await call<{ status: string; approvals: number }>(trips.decideTripRefund, { requestId: rid(), refundId: id, decision: "approve", note: "Paid twice" }, adminCtx("admin-a"));
+    expect(first).toMatchObject({ status: "under-review", approvals: 1 });
+    expect(emulatorProvider().refundsFor(secondPay)).toHaveLength(0);
+    await call(trips.decideTripRefund, { requestId: rid(), refundId: id, decision: "approve", note: "Agreed, paid twice" }, adminCtx("admin-b"));
+    expect(emulatorProvider().refundsFor(secondPay)).toHaveLength(1);
+
+    const third = fakePayId();
+    await deliverWebhook(capturedEvent({ providerPaymentId: third, orderId: order.providerOrderId, paymentId: order.paymentId, amount: order.amountMinor }));
+    await call(trips.decideTripRefund, { requestId: rid(), refundId: `dup_${third}`, decision: "reject", note: "Meant for a second booking" }, adminCtx("admin-a"));
+    expect((await db().doc(`tripRefunds/dup_${third}`).get()).data()).toMatchObject({ status: "rejected" });
+    expect(emulatorProvider().refundsFor(third)).toHaveLength(0);
   });
 
   test("a valid signature isn't enough: a trip payment Razorpay has only authorized doesn't confirm", async () => {
@@ -844,13 +876,14 @@ describe("customer charges on trips", () => {
   /** 2% of the trip total (refundable) + ₹200 per booking (not refundable), for this org only. */
   async function chargedTrip() {
     const w = await liveTrip();
-    await call(commerce.setCustomerCharges, {
-      requestId: rid(), scope: w.orgId, kind: "trips", note: "Trip fees",
+    const p = await call<{ changeId: string }>(commerce.proposeCustomerCharges, {
+      requestId: rid(), scope: { type: "organizer", orgId: w.orgId }, kind: "trips", note: "Trip fees",
       charges: [
         { label: "Platform fee", basis: "percent", bps: 200, refundable: true },
         { label: "Booking fee", basis: "per-booking", amountMinor: 20_000, refundable: false },
       ],
     }, adminCtx("admin-a"));
+    await call(commerce.decideCustomerCharges, { requestId: rid(), changeId: p.changeId, decision: "approve", note: "Approved" }, adminCtx("admin-b"));
     return w;
   }
   const paymentsOf = async (bookingId: string) =>

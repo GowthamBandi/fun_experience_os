@@ -39,7 +39,7 @@ export type SupportTopic = (typeof SUPPORT_TOPICS)[number];
 /** Reports about a person's safety go straight to the risk queue as high severity. */
 const SAFETY_TOPICS: SupportTopic[] = ["safety", "harassment"];
 
-export const SUPPORT_CONTEXT_TYPES = ["none", "booking", "event", "trip-booking", "trip", "listing", "organizer"] as const;
+export const SUPPORT_CONTEXT_TYPES = ["none", "booking", "event", "trip-booking", "trip", "listing", "organizer", "settlement"] as const;
 export type SupportContextType = (typeof SUPPORT_CONTEXT_TYPES)[number];
 
 export const SUPPORT_STATUSES = ["open", "waiting-on-customer", "resolved"] as const;

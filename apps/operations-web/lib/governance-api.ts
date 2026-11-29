@@ -248,14 +248,44 @@ export async function decideSettlement(input: { requestId: string; settlementId:
 export async function adjustSettlement(
   input:
     | { requestId: string; settlementId: string; op: "add"; label: string; amountMinor: number; reason: string }
-    | { requestId: string; settlementId: string; op: "remove"; adjustmentId: string; reason: string },
+    | { requestId: string; settlementId: string; op: "remove" | "confirm"; adjustmentId: string; reason: string },
 ) {
   return call<{ settlementId: string; netMinor: number; adjustmentsMinor: number; adjustments: number }>(regional(), "adjustSettlement", input);
 }
 
-/** Customer charges for [scope] ("platform" or an orgId); `charges: null` removes an organizer's override. */
-export async function setCustomerCharges(input: { requestId: string; scope: string; kind: "events" | "trips"; charges: object[] | null; note: string }) {
-  return call<{ scope: string; kind: string; charges: object[] | null }>(regional(), "setCustomerCharges", input);
+export type ChargeScope = "platform" | { type: "organizer"; orgId: string } | { type: "category"; category: string };
+
+/** Proposes customer charges for a scope (a different admin approves); `charges: null` removes an override. */
+export async function proposeCustomerCharges(input: {
+  requestId: string;
+  scope: ChargeScope;
+  kind: "events" | "trips";
+  charges: object[] | null;
+  gstBps?: number | null;
+  effectiveFrom?: string | null;
+  note: string;
+}) {
+  return call<{ changeId: string; status: string }>(regional(), "proposeCustomerCharges", input);
+}
+
+export async function decideCustomerCharges(input: { requestId: string; changeId: string; decision: "approve" | "reject"; note: string }) {
+  return call<{ changeId: string; status: string }>(regional(), "decideCustomerCharges", input);
+}
+
+export async function setFeeWaiver(input: { requestId: string; target: "event" | "trip"; id: string; waived: boolean; note: string }) {
+  return call<{ target: string; id: string; waived: boolean }>(regional(), "setFeeWaiver", input);
+}
+
+export async function setPayoutTaxes(input: { requestId: string; tcsBps: number; tdsBps: number; note: string }) {
+  return call<{ tcsBps: number; tdsBps: number }>(regional(), "setPayoutTaxes", input);
+}
+
+export async function buildPayoutFile(input: { settlementIds: string[]; reason: string }) {
+  return call<{ csv: string; count: number; totalMinor: number; skipped: Array<{ settlementId: string; why: string }> }>(regional(), "buildPayoutFile", input);
+}
+
+export async function decideTripRefund(input: { requestId: string; refundId: string; decision: "approve" | "reject"; note: string }) {
+  return call<{ refundId: string; status: string; approvals: number }>(regional(), "decideTripRefund", input);
 }
 
 /** Live list of a small admin-readable collection (e.g. customerCharges). */
@@ -263,9 +293,10 @@ export function subscribeCollection(
   collectionName: string,
   observer: (rows: Array<{ id: string; data: Record<string, unknown> }>) => void,
   onError: (message: string) => void,
+  filters: Array<[string, "==" | "in", unknown]> = [],
 ) {
   return onSnapshot(
-    query(collection(getFirebaseClient().firestore, collectionName), limit(200)),
+    query(collection(getFirebaseClient().firestore, collectionName), ...filters.map(([f, op, v]) => where(f, op, v)), limit(200)),
     (snap) => observer(snap.docs.map((d) => ({ id: d.id, data: { ...d.data() } }))),
     (error) => onError(error.message),
   );

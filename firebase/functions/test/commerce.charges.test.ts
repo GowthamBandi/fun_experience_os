@@ -35,10 +35,20 @@ jest.setTimeout(180_000);
 const FEE = { label: "Platform fee", basis: "percent", bps: 500, refundable: false };
 const CONVENIENCE = { label: "Convenience fee", basis: "per-person", amountMinor: 2_000, refundable: true };
 
+type Scope = "platform" | { type: "organizer"; orgId: string } | { type: "category"; category: string };
+
+/** Proposed by admin-a, approved by admin-b (the two-admin rule). */
+async function setCharges(scope: Scope, kind: "events" | "trips", charges: unknown[] | null, extra: Record<string, unknown> = {}) {
+  const p = await call<{ changeId: string; status: string }>(
+    commerce.proposeCustomerCharges, { requestId: rid(), scope, kind, charges, note: "Test terms", ...extra }, adminCtx("admin-a"));
+  return call<{ changeId: string; status: string }>(
+    commerce.decideCustomerCharges, { requestId: rid(), changeId: p.changeId, decision: "approve", note: "Checked" }, adminCtx("admin-b"));
+}
+
 async function orgWithCharges(charges: unknown[] = [FEE, CONVENIENCE]) {
   const orgId = uniq("org");
   await seedOrg(orgId);
-  await call(commerce.setCustomerCharges, { requestId: rid(), scope: orgId, kind: "events", charges, note: "Test terms" }, adminCtx("admin-a"));
+  await setCharges({ type: "organizer", orgId }, "events", charges);
   return orgId;
 }
 
@@ -57,23 +67,80 @@ describe("charge rules", () => {
     expect(() => parseCharges([{ label: "X", basis: "percent", bps: 100, refundable: true }])).toThrow(/2 to 40/);
   });
 
-  test("only an admin sets charges; an organizer override can be removed again", async () => {
+  test("two admins: one proposes, a different one approves; an override can be removed again", async () => {
     const orgId = uniq("org");
     await seedOrg(orgId);
-    const input = { requestId: rid(), scope: orgId, kind: "events", charges: [FEE], note: "Launch terms" };
-    expect(await callCode(commerce.setCustomerCharges, input, phoneCtx("cust-x"))).toBe("NOT_PERMITTED");
-    await call(commerce.setCustomerCharges, input, adminCtx("admin-a"));
+    const scope = { type: "organizer", orgId };
+    const input = { requestId: rid(), scope, kind: "events", charges: [FEE], note: "Launch terms" };
+    expect(await callCode(commerce.proposeCustomerCharges, input, phoneCtx("cust-x"))).toBe("NOT_PERMITTED");
+    const p = await call<{ changeId: string; status: string }>(commerce.proposeCustomerCharges, input, adminCtx("admin-a"));
+    expect(p.status).toBe("pending");
+    expect(await getDoc(`customerCharges/org_${orgId}`)).toBeUndefined();
+    const own = await callErr(commerce.decideCustomerCharges, { requestId: rid(), changeId: p.changeId, decision: "approve", note: "Self" }, adminCtx("admin-a"));
+    expect(own.message).toMatch(/different admin/);
+    const ok = await call<{ status: string }>(commerce.decideCustomerCharges, { requestId: rid(), changeId: p.changeId, decision: "approve", note: "Checked" }, adminCtx("admin-b"));
+    expect(ok.status).toBe("applied");
     expect((await getDoc<{ events: unknown[] }>(`customerCharges/org_${orgId}`))!.events).toHaveLength(1);
-    await call(commerce.setCustomerCharges, { ...input, requestId: rid(), charges: null }, adminCtx("admin-a"));
+    expect(await getDoc(`customerChargeChanges/${p.changeId}`)).toMatchObject({ status: "applied", proposedBy: "admin-a", decidedBy: "admin-b", before: { charges: null } });
+    await setCharges(scope as Scope, "events", null);
     expect((await getDoc<{ events: unknown }>(`customerCharges/org_${orgId}`))!.events).toBeNull();
-    expect(await callCode(commerce.setCustomerCharges, { ...input, requestId: rid(), scope: "platform", charges: null }, adminCtx("admin-a"))).toBe("INVALID_INPUT");
-    expect(await callCode(commerce.setCustomerCharges, { ...input, requestId: rid(), scope: uniq("nobody") }, adminCtx("admin-a"))).toBe("NOT_FOUND");
+    expect(await callCode(commerce.proposeCustomerCharges, { ...input, requestId: rid(), scope: "platform", charges: null }, adminCtx("admin-a"))).toBe("INVALID_INPUT");
+    expect(await callCode(commerce.proposeCustomerCharges, { ...input, requestId: rid(), scope: { type: "organizer", orgId: uniq("nobody") } }, adminCtx("admin-a"))).toBe("NOT_FOUND");
+    expect(await callCode(commerce.proposeCustomerCharges, { ...input, requestId: rid(), gstBps: 1_800 }, adminCtx("admin-a"))).toBe("INVALID_INPUT");
+    // A rejected change changes nothing.
+    const r = await call<{ changeId: string }>(commerce.proposeCustomerCharges, { ...input, requestId: rid(), charges: [CONVENIENCE] }, adminCtx("admin-a"));
+    await call(commerce.decideCustomerCharges, { requestId: rid(), changeId: r.changeId, decision: "reject", note: "Not now" }, adminCtx("admin-b"));
+    expect((await getDoc<{ events: unknown }>(`customerCharges/org_${orgId}`))!.events).toBeNull();
+  });
+
+  test("a change with a future start date waits until the job applies it", async () => {
+    const { applyScheduledCharges } = await import("../src/commerce/charges");
+    const orgId = uniq("org");
+    await seedOrg(orgId);
+    const startsAt = new Date(Date.now() + 60 * 60_000);
+    const out = await setCharges({ type: "organizer", orgId }, "events", [FEE], { effectiveFrom: startsAt.toISOString() });
+    expect(out.status).toBe("scheduled");
+    expect(await getDoc(`customerCharges/org_${orgId}`)).toBeUndefined();
+    await applyScheduledCharges(Date.now());
+    expect(await getDoc(`customerCharges/org_${orgId}`)).toBeUndefined();
+    await applyScheduledCharges(startsAt.getTime() + 1_000);
+    expect((await getDoc<{ events: unknown[] }>(`customerCharges/org_${orgId}`))!.events).toHaveLength(1);
+    expect(await getDoc(`customerChargeChanges/${out.changeId}`)).toMatchObject({ status: "applied" });
+  });
+
+  test("caps, GST lines, category overrides and waivers", async () => {
+    const capped = parseCharges([{ ...FEE, minMinor: 2_000, maxMinor: 5_000 }]);
+    expect(computeCharges(capped, 10_000, 1).totalMinor).toBe(2_000); // 5% of ₹100 = ₹5 → floor ₹20
+    expect(computeCharges(capped, 1_000_000, 1).totalMinor).toBe(5_000); // 5% of ₹10,000 = ₹500 → cap ₹50
+    expect(() => parseCharges([{ ...FEE, minMinor: 5_000, maxMinor: 2_000 }])).toThrow(/minimum is above/);
+    const gst = computeCharges({ charges: parseCharges([FEE, CONVENIENCE]), gstBps: 1_800 }, 199_800, 2);
+    // ₹100 fee → ₹18 GST (not refundable, like the fee); ₹40 → ₹7.20 → ₹7 (refundable).
+    expect(gst.lines.map((l) => [l.label, l.amountMinor, l.refundable])).toEqual([
+      ["Platform fee", 10_000, false], ["Convenience fee", 4_000, true],
+      ["GST on Platform fee", 1_800, false], ["GST on Convenience fee", 700, true],
+    ]);
+    expect(() => parseCharges([{ ...FEE, label: "GST extra" }])).toThrow(/GST is set separately/);
+
+    const cat = `cat-${Date.now().toString(36)}`;
+    await setCharges({ type: "category", category: cat }, "events", [CONVENIENCE]);
+    const orgId = uniq("org");
+    await seedOrg(orgId);
+    const eventId = await seedEvent({ orgId, priceMinor: 50_000 });
+    await db().doc(`events/${eventId}`).update({ category: cat });
+    expect(await reserve(await newCustomer(), eventId, 2)).toMatchObject({ chargesMinor: 4_000 });
+    // The organizer's own override beats the category.
+    await setCharges({ type: "organizer", orgId }, "events", [FEE]);
+    expect(await reserve(await newCustomer(), eventId, 2)).toMatchObject({ chargesMinor: 5_000 });
+    // A waived event charges nothing.
+    expect(await callCode(commerce.setFeeWaiver, { requestId: rid(), target: "event", id: eventId, waived: true, note: "Charity" }, phoneCtx("x"))).toBe("NOT_PERMITTED");
+    await call(commerce.setFeeWaiver, { requestId: rid(), target: "event", id: eventId, waived: true, note: "Charity night" }, adminCtx("admin-a"));
+    expect(await reserve(await newCustomer(), eventId, 2)).toMatchObject({ chargesMinor: 0, amountMinor: 100_000 });
   });
 
   test("the platform default applies when an organizer has no override", async () => {
     const before = await getDoc("customerCharges/platform");
     try {
-      await call(commerce.setCustomerCharges, { requestId: rid(), scope: "platform", kind: "events", charges: [CONVENIENCE], note: "Default" }, adminCtx("admin-a"));
+      await setCharges("platform", "events", [CONVENIENCE]);
       const orgId = uniq("org");
       await seedOrg(orgId);
       const eventId = await seedEvent({ orgId, priceMinor: 50_000 });
@@ -221,11 +288,146 @@ describe("settlement adjustments", () => {
     expect(err.message).toMatch(/nothing to pay/);
   });
 
+  test("the organizer's owner is told about every adjustment and decision", async () => {
+    const s = await pendingSettlement();
+    const owner = uniq("owner");
+    await db().doc(`organizers/${s.orgId}`).update({ ownerUid: owner });
+    await call(commerce.adjustSettlement, { requestId: rid(), settlementId: s.settlementId, op: "add", label: "Marketing fee", amountMinor: -5_000, reason: "Featured slot" }, adminCtx("admin-a"));
+    await seedPayoutForSettlement(s.settlementId);
+    await call(commerce.decideSettlement, { requestId: rid(), settlementId: s.settlementId, action: "approve", note: "Checked" }, adminCtx("admin-a"));
+    await call(commerce.decideSettlement, { requestId: rid(), settlementId: s.settlementId, action: "mark-paid", note: "Sent by NEFT", payoutReference: "UTR998877" }, adminCtx("admin-b"));
+    const notes = (await db().collection("userNotifications").where("recipientUid", "==", owner).get()).docs.map((d) => d.data());
+    expect(notes.every((n) => n.kind === "payout" && n.link.type === "payout" && n.link.id === s.settlementId)).toBe(true);
+    expect(notes.map((n) => n.title).sort()).toEqual(
+      ["A deduction of ₹50 was added to your payout", "Your payout of ₹850 is approved", "₹850 paid to your account"].sort()
+    );
+    expect(notes.find((n) => n.title.startsWith("A deduction"))!.body).toMatch(/Marketing fee: Featured slot/);
+    expect(notes.find((n) => n.title.includes("paid"))!.body).toMatch(/UTR998877/);
+  });
+
   test("a replayed request adds the line once", async () => {
     const s = await pendingSettlement();
     const req = { requestId: rid(), settlementId: s.settlementId, op: "add", label: "Marketing fee", amountMinor: -1_000, reason: "Featured slot" };
     await call(commerce.adjustSettlement, req, adminCtx("admin-a"));
     await call(commerce.adjustSettlement, req, adminCtx("admin-a"));
     expect((await getDoc<{ adjustments: unknown[] }>(`settlements/${s.settlementId}`))!.adjustments).toHaveLength(1);
+  });
+});
+
+describe("carry-forward, payout taxes and second-admin lines", () => {
+  async function completedSale(orgId: string, priceMinor = 100_000) {
+    const eventId = await seedEvent({ orgId, priceMinor, commissionBps: 1_000 });
+    const b = await book(await newCustomer(), eventId, 1);
+    await db().doc(`events/${eventId}`).update({ status: "completed" });
+    return b;
+  }
+  const build = (orgId: string) =>
+    call<{ settlementId: string; netMinor: number; status: string }>(
+      commerce.buildSettlement, { requestId: rid(), orgId, periodEnd: new Date().toISOString() }, adminCtx("admin-a"));
+
+  test("a settlement at ₹0 or less carries its balance into the organizer's next one", async () => {
+    const orgId = await orgWithCharges([]);
+    await completedSale(orgId);
+    const first = await build(orgId);
+    await call(commerce.adjustSettlement, { requestId: rid(), settlementId: first.settlementId, op: "add", label: "Chargeback", amountMinor: -100_000, reason: "Bank chargeback on a booking" }, adminCtx("admin-a"));
+    expect((await getDoc<{ netMinor: number }>(`settlements/${first.settlementId}`))!.netMinor).toBe(-10_000);
+    await call(commerce.decideSettlement, { requestId: rid(), settlementId: first.settlementId, action: "carry-forward", note: "Recover next time" }, adminCtx("admin-a"));
+    expect(await getDoc(`settlements/${first.settlementId}`)).toMatchObject({ status: "carried-forward", carriedMinor: -10_000, carriedInto: null });
+
+    await completedSale(orgId);
+    const second = await build(orgId);
+    const s2 = (await getDoc<{ netMinor: number; adjustments: Array<{ kind: string; amountMinor: number }> }>(`settlements/${second.settlementId}`))!;
+    expect(s2.adjustments).toEqual([expect.objectContaining({ kind: "carry", amountMinor: -10_000 })]);
+    expect(s2.netMinor).toBe(90_000 - 10_000);
+    expect((await getDoc<{ carriedInto: string }>(`settlements/${first.settlementId}`))!.carriedInto).toBe(second.settlementId);
+    const removeCarry = await callErr(commerce.adjustSettlement, { requestId: rid(), settlementId: second.settlementId, op: "remove", adjustmentId: (s2.adjustments[0] as unknown as { id: string }).id, reason: "Try" }, adminCtx("admin-a"));
+    expect(removeCarry.message).toMatch(/can't be removed/);
+  });
+
+  test("large manual lines need a second admin before approval", async () => {
+    const orgId = await orgWithCharges([]);
+    await completedSale(orgId, 5_000_000);
+    const s = await build(orgId);
+    await call(commerce.adjustSettlement, { requestId: rid(), settlementId: s.settlementId, op: "add", label: "Marketing package", amountMinor: -2_000_000, reason: "Festival campaign" }, adminCtx("admin-a"));
+    await seedPayoutForSettlement(s.settlementId);
+    const blocked = await callErr(commerce.decideSettlement, { requestId: rid(), settlementId: s.settlementId, action: "approve", note: "Checked" }, adminCtx("admin-a"));
+    expect(blocked.message).toMatch(/second admin must confirm/);
+    const id = (await getDoc<{ adjustments: Array<{ id: string }> }>(`settlements/${s.settlementId}`))!.adjustments[0]!.id;
+    const self = await callErr(commerce.adjustSettlement, { requestId: rid(), settlementId: s.settlementId, op: "confirm", adjustmentId: id, reason: "Myself" }, adminCtx("admin-a"));
+    expect(self.message).toMatch(/different admin/);
+    await call(commerce.adjustSettlement, { requestId: rid(), settlementId: s.settlementId, op: "confirm", adjustmentId: id, reason: "Agreed" }, adminCtx("admin-b"));
+    expect((await call<{ status: string }>(commerce.decideSettlement, { requestId: rid(), settlementId: s.settlementId, action: "approve", note: "Checked" }, adminCtx("admin-a"))).status).toBe("approved");
+  });
+
+  test("payout taxes (TCS / TDS) are held back as tax lines when switched on", async () => {
+    const before = await getDoc("settlementConfig/taxes");
+    try {
+      expect(await callCode(commerce.setPayoutTaxes, { requestId: rid(), tcsBps: 50, tdsBps: 10, note: "CA confirmed" }, adminCtx("admin-a"))).toBe("NOT_PERMITTED");
+      await call(commerce.setPayoutTaxes, { requestId: rid(), tcsBps: 50, tdsBps: 10, note: "CA confirmed the rates" }, adminCtx("owner-a", "platform-owner"));
+      const orgId = await orgWithCharges([]);
+      await completedSale(orgId, 100_000);
+      const s = await build(orgId);
+      const doc = (await getDoc<{ netMinor: number; adjustments: Array<{ id: string; label: string; amountMinor: number; kind: string }> }>(`settlements/${s.settlementId}`))!;
+      // ₹1,000 sales: TCS 0.5% = ₹5, TDS 0.1% = ₹1; net ₹900 − ₹6.
+      expect(doc.adjustments.map((a) => [a.label, a.amountMinor, a.kind])).toEqual([
+        ["GST TCS (0.50%)", -500, "tax"], ["Income-tax TDS (0.10%)", -100, "tax"],
+      ]);
+      expect(doc.netMinor).toBe(89_400);
+    } finally {
+      if (before) await db().doc("settlementConfig/taxes").set(before);
+      else await db().doc("settlementConfig/taxes").delete();
+    }
+  });
+});
+
+describe("settlement cycle and bank payout file", () => {
+  test("cycles are Mondays, the 1st/16th and the 1st of the month, India time", async () => {
+    const { cycleFor } = await import("../src/commerce/settlementCycle");
+    // Wed 3 Dec 2026 10:00 IST.
+    const now = Date.UTC(2026, 11, 3, 4, 30);
+    expect(cycleFor("weekly", now)).toEqual({ key: "weekly-2026-11-30", startMs: Date.UTC(2026, 10, 29, 18, 30) });
+    expect(cycleFor("fortnightly", now).key).toBe("fortnightly-2026-12-01");
+    expect(cycleFor("fortnightly", Date.UTC(2026, 11, 20)).key).toBe("fortnightly-2026-12-16");
+    expect(cycleFor("monthly", now)).toEqual({ key: "monthly-2026-12-01", startMs: Date.UTC(2026, 10, 30, 18, 30) });
+    // 00:10 IST on Monday 30 Nov is still that Monday's cycle (UTC says Sunday).
+    expect(cycleFor("weekly", Date.UTC(2026, 10, 29, 18, 40)).key).toBe("weekly-2026-11-30");
+  });
+
+  test("the cycle builds each organizer's settlement once per cycle", async () => {
+    const { runSettlementCycle } = await import("../src/commerce/settlementCycle");
+    const orgId = uniq("org");
+    await seedOrg(orgId);
+    await db().doc(`commercialAgreements/ca-${orgId}`).set({ orgId, status: "approved", commissionBps: 1_000, payoutCadence: "weekly" });
+    const eventId = await seedEvent({ orgId, priceMinor: 100_000, commissionBps: 1_000 });
+    await book(await newCustomer(), eventId, 1);
+    await db().doc(`events/${eventId}`).update({ status: "completed" });
+    // A week from now the earnings above are before that cycle's start.
+    const later = Date.now() + 8 * 86_400_000;
+    await runSettlementCycle(later);
+    await runSettlementCycle(later + 3_600_000);
+    const mine = await db().collection("settlements").where("orgId", "==", orgId).get();
+    expect(mine.docs.map((d) => d.data().status)).toEqual(["pending-approval"]);
+    expect(mine.docs[0]!.id).toMatch(/auto-weekly-/);
+  });
+
+  test("the bank file lists approved payouts with full details, for a Platform Owner only", async () => {
+    const { encryptDetails } = await import("../src/commerce/payoutAccounts");
+    const orgId = await orgWithCharges([]);
+    const eventId = await seedEvent({ orgId, priceMinor: 100_000, commissionBps: 1_000 });
+    await book(await newCustomer(), eventId, 1);
+    await db().doc(`events/${eventId}`).update({ status: "completed" });
+    const s = await call<{ settlementId: string }>(commerce.buildSettlement, { requestId: rid(), orgId, periodEnd: new Date().toISOString() }, adminCtx("admin-a"));
+    await seedPayoutForSettlement(s.settlementId);
+    await db().doc(`payoutSecrets/${orgId}`).set(encryptDetails(orgId, { accountNumber: "001234567890" }));
+    await call(commerce.decideSettlement, { requestId: rid(), settlementId: s.settlementId, action: "approve", note: "Checked" }, adminCtx("admin-a"));
+    const input = { settlementIds: [s.settlementId], reason: "Monday payout run" };
+    expect(await callCode(commerce.buildPayoutFile, input, adminCtx("admin-a"))).toBe("NOT_PERMITTED");
+    const out = await call<{ csv: string; count: number; totalMinor: number }>(commerce.buildPayoutFile, input, adminCtx("owner-a", "platform-owner"));
+    expect(out).toMatchObject({ count: 1, totalMinor: 90_000 });
+    const [header, row] = out.csv.trim().split("\n");
+    expect(header).toBe("Beneficiary name,Account number,IFSC,UPI ID,Amount (INR),Payment reference,Narration");
+    expect(row).toMatch(/^Fixture Holder,001234567890,HDFC0001234,,900\.00,PULSE-/);
+    const audit = await db().collection("auditEvents").where("action", "==", "payout.file-built").get();
+    expect(audit.size).toBeGreaterThan(0);
   });
 });

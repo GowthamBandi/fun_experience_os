@@ -16,18 +16,37 @@ Firestore and Storage rules refuse an operator session without it. Switch on TOT
 the project (Identity Platform) and ship the console before deploying those rules/functions.
 Locally, the seeded `@pulse.test` logins are exempt (demo- emulator only; the Auth emulator has no TOTP).
 
-**Customer charges + settlement adjustments (29 Nov, not deployed).** `commerce/charges.ts`:
-what customers pay on top of the ticket (platform fee …), set on the console **Charges** page as a
-platform default for events and for trips, with optional per-organizer overrides
-(`customerCharges/platform`, `customerCharges/org_{orgId}`, callable `setCustomerCharges`). Charges
-are frozen on each booking at reservation, booked to the ledger account `platform_charges` (never
-to the organizer), and commission is taken from the ticket part only. A customer cancellation
-returns only `refundable` charges at the ticket's percent; an organizer/PULSE cancellation returns
-all of them. Trips: charges sit in `quote.charges` and are paid with the first payment.
-`adjustSettlement` adds/removes a deduction (−) or credit (+) with a reason while a settlement is
-pending approval or held; `net = gross − commission − refunds + adjustments`. Deploy together:
-functions (`setCustomerCharges`, `adjustSettlement` + the payment/refund/trip functions), Firestore
-rules (`customerCharges`), then the console and the app.
+**Customer charges and payouts (29–30 Nov, not deployed).**
+- `commerce/charges.ts`: what customers pay on top of the ticket, per kind (events / trips): platform
+  default (+ GST rate `${kind}GstBps`, 0 = off), category overrides for events (`cat_{category}`),
+  organizer overrides (`org_{orgId}`); precedence organizer > category > platform. Percent charges may
+  have a floor/cap. Every change is a proposal (`customerChargeChanges`, `proposeCustomerCharges`)
+  that a DIFFERENT admin approves (`decideCustomerCharges`); a future `effectiveFrom` waits as
+  "scheduled" until the hourly `applyScheduledCharges`. `setFeeWaiver` makes one event / trip fee-free.
+  Charges freeze on each booking, post to the `platform_charges` ledger account (never the organizer),
+  commission comes from the ticket part only; GST is one line per charge with its refundability.
+- `commerce/settlements.ts`: deductions (−) / credits (+) via `adjustSettlement` (add, remove, confirm:
+  lines above ₹10,000 need a second admin before approval); settlements at ₹0 or less can be
+  `carry-forward`ed and the next build takes the balance over automatically; payout taxes
+  (`settlementConfig/taxes`, `setPayoutTaxes`, Platform Owner, 0 = off until the CA confirms) are added
+  as GST TCS / income-tax TDS lines on every new settlement. Organizers get a notification
+  (`payout`) for every decision and adjustment.
+- `commerce/settlementCycle.ts`: `runSettlementCycle` (daily 06:00 IST) builds each organizer's
+  settlement on its cadence (weekly Monday / fortnightly 1st+16th / monthly 1st);
+  `buildPayoutFile` (Platform Owner, audited) gives a bank bulk-transfer CSV for approved payouts.
+- `trips/bookings.ts` `decideTripRefund`: approve (two admins above ₹10,000) or reject a duplicate
+  trip payment's refund. Support requests may link a `settlement`.
+- Console: Money → Charges (approvals, history, GST, caps, categories, fee-free list, payout taxes),
+  Settlements (Adjustments with confirm, Carry forward, Carried tab, Export CSV, Bank transfer file,
+  Print statement), Refunds (trip payments taken twice), Revenue (Customer charges tile).
+
+Deploy together, in this order: `firestore:indexes` (customerChargeChanges status+effectiveFrom,
+settlements orgId+status) → functions (`proposeCustomerCharges`, `decideCustomerCharges`, `setFeeWaiver`,
+`applyScheduledCharges`, `adjustSettlement`, `setPayoutTaxes`, `buildPayoutFile`, `runSettlementCycle`,
+`decideTripRefund`, plus the payment / refund / trip functions once Razorpay keys exist) →
+`firestore:rules` (customerCharges, customerChargeChanges, settlementConfig) → console → app.
+Emulator tip: never run two emulator suites for this project at once (the CLI crashes with
+"An unexpected error has occurred"); tests use `--config firebase.verify.json`.
 
 ## What's here
 

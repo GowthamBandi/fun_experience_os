@@ -87,6 +87,8 @@ export type MetricKey =
   | "activeOrganizers"
   | "commission"
   | "commissionReversed"
+  | "customerCharges"
+  | "customerChargesReturned"
   | "customerBookings"
   | "customerSpent"
   | "customerRefunded"
@@ -157,6 +159,21 @@ export const METRIC_SPECS: Record<MetricKey, MetricSpec> = {
   commissionReversed: {
     collection: "ledgerEntries",
     where: [["account", "==", "platform_commission"], ["kind", "==", "refund"], ["direction", "==", "debit"]],
+    dateField: "createdAt",
+    agg: { kind: "sum", field: "amountMinor" },
+  },
+  // PULSE's charges on top of the ticket (platform fee …): a credit to platform_charges on
+  // capture; refunds that return charges debit it (commerce/charges.ts).
+  customerCharges: {
+    collection: "ledgerEntries",
+    where: [["account", "==", "platform_charges"], ["kind", "==", "capture"], ["direction", "==", "credit"]],
+    dateField: "createdAt",
+    agg: { kind: "sum", field: "amountMinor" },
+    minus: "customerChargesReturned",
+  },
+  customerChargesReturned: {
+    collection: "ledgerEntries",
+    where: [["account", "==", "platform_charges"], ["kind", "==", "refund"], ["direction", "==", "debit"]],
     dateField: "createdAt",
     agg: { kind: "sum", field: "amountMinor" },
   },

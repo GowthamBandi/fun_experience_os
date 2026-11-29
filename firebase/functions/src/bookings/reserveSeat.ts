@@ -120,6 +120,9 @@ export interface EventDoc {
   cancellationPolicy?: string;
   /** The experience's cancellation rules, copied at save (commerce/cancellation.ts). */
   cancellation?: unknown;
+  category?: string | null;
+  /** PULSE waived its customer charges for this event (commerce/charges.ts setFeeWaiver). */
+  feesWaived?: boolean;
 }
 
 export interface BookingDoc {
@@ -354,7 +357,11 @@ export async function reserveSeat(cmd: ReserveSeatCommand): Promise<ReserveSeatR
       let commissionBps: number | null = null;
       let charged = { lines: [] as ChargeLine[], totalMinor: 0, refundableMinor: 0 };
       if (ticketMinor > 0) {
-        charged = computeCharges(await chargesFor(tx, event.orgId ?? null, "events"), ticketMinor, spots);
+        charged = computeCharges(
+          await chargesFor(tx, event.orgId ?? null, "events", { category: event.category ?? null, waived: event.feesWaived === true }),
+          ticketMinor,
+          spots
+        );
       }
       const amountMinor = ticketMinor + charged.totalMinor;
       if (amountMinor > 0) {

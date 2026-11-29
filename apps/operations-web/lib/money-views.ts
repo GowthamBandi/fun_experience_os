@@ -180,17 +180,18 @@ export const REFUND_REJECT_CONSEQUENCE = "Rejects this refund request. The custo
 
 /* -------------------------------------------------------------- settlements */
 
-export type SettlementTab = "approve" | "pay" | "held" | "paid" | "all";
+export type SettlementTab = "approve" | "pay" | "held" | "paid" | "carried" | "all";
 
 export const SETTLEMENT_TABS: Array<Tab<SettlementTab>> = [
   { id: "approve", label: "To approve" },
   { id: "pay", label: "To pay" },
   { id: "held", label: "On hold" },
   { id: "paid", label: "Paid" },
+  { id: "carried", label: "Carried forward" },
   { id: "all", label: "All" },
 ];
 
-const SETTLEMENT_TAB_OF: Record<string, SettlementTab> = { "pending-approval": "approve", approved: "pay", held: "held", paid: "paid" };
+const SETTLEMENT_TAB_OF: Record<string, SettlementTab> = { "pending-approval": "approve", approved: "pay", held: "held", paid: "paid", "carried-forward": "carried" };
 
 export interface SettlementRow {
   id: string;
@@ -224,6 +225,10 @@ export interface SettlementAdjustmentRow {
   reason: string;
   addedBy: string | null;
   addedAt: Date | null;
+  /** manual (an admin's), carry (a balance from an earlier settlement), tax (TCS/TDS). */
+  kind: "manual" | "carry" | "tax";
+  /** A large manual line still waiting for a second admin. */
+  awaitingSecond: boolean;
 }
 
 function toAdjustments(raw: unknown): SettlementAdjustmentRow[] {
@@ -233,7 +238,8 @@ function toAdjustments(raw: unknown): SettlementAdjustmentRow[] {
     const x = a as Raw;
     const amount = typeof x.amountMinor === "number" && Number.isFinite(x.amountMinor) ? x.amountMinor : null;
     if (typeof x.id !== "string" || typeof x.label !== "string" || amount === null) return [];
-    return [{ id: x.id, label: x.label, amountMinor: amount, reason: str(x.reason) ?? "", addedBy: str(x.addedBy), addedAt: toDate(x.addedAt) }];
+    const kind = x.kind === "carry" || x.kind === "tax" ? x.kind : "manual";
+    return [{ id: x.id, label: x.label, amountMinor: amount, reason: str(x.reason) ?? "", addedBy: str(x.addedBy), addedAt: toDate(x.addedAt), kind, awaitingSecond: x.needsConfirm === true && !str(x.confirmedBy) }];
   });
 }
 
@@ -301,6 +307,7 @@ export const SETTLEMENT_ACTION_LABEL: Record<SettlementAction, string> = {
   hold: "Put on hold",
   "release-hold": "Release hold",
   "mark-paid": "Mark paid",
+  "carry-forward": "Carry to next payout",
 };
 
 export interface SettlementButton {
@@ -313,8 +320,8 @@ export interface SettlementButton {
 }
 
 /** The buttons a settlement offers, in settlementActionsFor's server-mirrored set, in a stable order. */
-export function settlementButtons(status: unknown): SettlementButton[] {
-  const allowed = settlementActionsFor(status);
+export function settlementButtons(status: unknown, netMinor?: number | null): SettlementButton[] {
+  const allowed = settlementActionsFor(status, netMinor);
   const primary = primarySettlementAction(status);
   return (Object.keys(SETTLEMENT_ACTION_LABEL) as SettlementAction[])
     .filter((a) => allowed.includes(a))
@@ -335,6 +342,8 @@ export function settlementConsequence(action: SettlementAction, net: string, dua
       return `Approves the payout of ${net}.${dual ? " Above ₹50,000 a different admin must mark it paid." : ""}`;
     case "hold":
       return "Blocks the payout until the hold is released (e.g. pending a fraud or dispute review).";
+    case "carry-forward":
+      return `Nothing is paid now. The balance of ${net} is taken off the organizer's next settlement automatically, as a line they can see.`;
     default:
       return "Returns the settlement to the state it was in before the hold.";
   }

@@ -155,6 +155,18 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Proposed / scheduled / applied changes to customer charges (two-admin
+    // rule and history) and payout settings (TCS / TDS rates, the settlement
+    // cycle's last run). Console only; written by functions.
+    match /customerChargeChanges/{id} {
+      allow read: if isAdmin() || isAuditor();
+      allow write: if false;
+    }
+    match /settlementConfig/{id} {
+      allow read: if isAdmin() || isAuditor();
+      allow write: if false;
+    }
+
     // Organizer messages to attendees (messageEventAttendees): the organizer's
     // team and admins read them; written only by the function.
     match /eventMessages/{id} {

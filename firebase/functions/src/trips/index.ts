@@ -13,7 +13,7 @@ import { isStaleEvent, runJob } from "../platform/jobs";
 import { logInfo } from "../platform/log";
 import { deleteTripDraftCommand, reviewTripCommand, saveTripDraftCommand, submitTripCommand, withdrawTripCommand } from "./drafts";
 import {
-  cancelTripBookingCommand, confirmTripPaymentCommand, createTripOrder, releaseExpiredTripHolds as releaseExpiredTripHoldsSvc,
+  cancelTripBookingCommand, confirmTripPaymentCommand, createTripOrder, decideTripRefundCommand, releaseExpiredTripHolds as releaseExpiredTripHoldsSvc,
   reserveTripSeatsCommand,
 } from "./bookings";
 import {
@@ -156,6 +156,23 @@ export const cancelTripBooking = callable(
     const uid = requirePhoneUser(context).uid;
     await consumeRateLimit({ bucket: `tripcancel_${uid}`, ...RATE_LIMITS.cancel });
     return cancelTripBookingCommand(uid, data);
+  },
+  { secrets: RZP }
+);
+
+/** Admin: approve (two admins above ₹10,000) or reject a trip refund held for review. */
+export const decideTripRefund = callable(
+  async (data, context) => {
+    const admin = requireAdmin(context, "refunds.decide");
+    const d = obj(data);
+    const decision = d.decision === "approve" ? "approve" : d.decision === "reject" ? "reject" : null;
+    if (!decision) throw new DomainError("INVALID_INPUT", "Choose approve or reject.");
+    return decideTripRefundCommand(admin, {
+      requestId: requestId(d.requestId),
+      refundId: str(d.refundId, "refundId", 4, 150),
+      decision,
+      note: str(d.note, "Note", 3, 500),
+    });
   },
   { secrets: RZP }
 );

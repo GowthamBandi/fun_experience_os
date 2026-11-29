@@ -200,6 +200,7 @@ const SETTLEMENT_BADGE: Record<string, { label: string; tone: BadgeTone }> = {
   held: { label: "Held", tone: "err" },
   paid: { label: "Paid", tone: "ok" },
   empty: { label: "Empty", tone: "muted" },
+  "carried-forward": { label: "Carried forward", tone: "info" },
 };
 
 export function settlementBadge(status: unknown): { label: string; tone: BadgeTone } {

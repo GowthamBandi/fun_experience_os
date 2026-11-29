@@ -70,12 +70,16 @@ function MoneyStats({ range, rangeKey }: { range: TimeRange; rangeKey: RangeKey 
   const gross = useMetric("grossBookings", range, true);
   const refunds = useMetric("refundsAmount", range, true);
   const commission = useMetric("commission", range, true);
+  const charges = useMetric("customerCharges", range, true);
+  const chargesDelta = deltaPct(charges.value, charges.previous);
 
   const compare = RANGE_COMPARE[rangeKey];
   const net = netMinor(gross.value, refunds.value);
   const netPrev = netMinor(gross.previous, refunds.previous);
-  const take = ratio(commission.value, gross.value);
-  const takePrev = ratio(commission.previous, gross.previous);
+  // PULSE's take: commission from organizers plus the charges customers pay on top.
+  const plus = (a: number | null, b: number | null) => (a === null ? null : a + (b ?? 0));
+  const take = ratio(plus(commission.value, charges.value), gross.value);
+  const takePrev = ratio(plus(commission.previous, charges.previous), gross.previous);
   const netState = pair(gross, refunds);
   const takeState = pair(commission, gross);
 
@@ -140,10 +144,21 @@ function MoneyStats({ range, rangeKey }: { range: TimeRange; rangeKey: RangeKey 
       </Tile>
       <Tile index={4} className="md:col-span-3 xl:col-span-3">
         <Stat
+          label="Customer charges"
+          value={money(charges.value)}
+          delta={chargesDelta}
+          hint={join(vs(chargesDelta), "Platform & other fees, net of refunds")}
+          loading={charges.loading}
+          error={charges.error}
+          onRetry={charges.retry}
+        />
+      </Tile>
+      <Tile index={5} className="md:col-span-3 xl:col-span-3">
+        <Stat
           label="Take rate"
           value={percent(take)}
           delta={deltaPct(take, takePrev)}
-          hint={take === null ? (gross.value === 0 ? "No payments to compare" : undefined) : "Commission ÷ gross"}
+          hint={take === null ? (gross.value === 0 ? "No payments to compare" : undefined) : "(Commission + charges) ÷ gross"}
           loading={takeState.loading}
           error={takeState.error}
           onRetry={takeState.retry}
@@ -321,7 +336,7 @@ function Header() {
           Revenue, <em className="hl">by the ledger</em>
         </>
       }
-      subtitle="Captured payments, refunds paid out and PULSE commission net of reversals."
+      subtitle="Captured payments, refunds paid out, and PULSE commission and customer charges net of reversals."
     />
   );
 }

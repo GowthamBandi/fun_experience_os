@@ -41,6 +41,10 @@ export const C = {
   bookingLocks: "bookingLocks",
   /** Customer charges (commerce/charges.ts): `platform` + `org_{orgId}` overrides. */
   customerCharges: "customerCharges",
+  /** Proposed / scheduled / applied changes to customer charges (two-admin rule, history). */
+  customerChargeChanges: "customerChargeChanges",
+  /** Payout tax settings (TCS / TDS rates) and the settlement cycle's own records. */
+  settlementConfig: "settlementConfig",
 } as const;
 
 export const bookingLockId = (eventId: string, uid: string) => `${eventId}__${uid}`;

@@ -28,6 +28,8 @@ export type NotificationKind =
   | "trip-balance"
   /** Ops verified or rejected the organizer's payout account. */
   | "payout-account"
+  /** A payout (settlement) was approved, held, released, adjusted or paid. */
+  | "payout"
   /** Ops asked for (or rejected) a verification document. */
   | "kyc-document"
   /** PULSE operations replied to (or resolved) a support request. */
@@ -47,6 +49,8 @@ export type NotificationLinkType =
   | "trip-booking" | "trip-departure" | "host-trip"
   /** The organizer's payout account (host workspace → Account). */
   | "payout-account"
+  /** A payout from PULSE (host workspace → Earnings); id = settlementId. */
+  | "payout"
   /** A support conversation (You → Help & support → Your requests). */
   | "support-request"
   /** The person's own account status (You → account status); id = their uid. */

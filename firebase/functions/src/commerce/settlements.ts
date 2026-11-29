@@ -24,12 +24,13 @@
 import { Timestamp, db, serverNow } from "../platform/firestore";
 import { DomainError, notFound, precondition } from "../platform/errors";
 import { writeAudit } from "../platform/audit";
+import { notify } from "../platform/notify";
 import type { EventDoc } from "../bookings/reserveSeat";
 import { T } from "../trips/refs";
 import { requireVerifiedPayoutAccount } from "./payoutAccounts";
 import { C, CURRENCY, SETTLEMENT_DUAL_CONTROL_MINOR } from "./config";
 
-export type SettlementStatus = "accruing" | "pending-approval" | "approved" | "held" | "paid" | "empty";
+export type SettlementStatus = "accruing" | "pending-approval" | "approved" | "held" | "paid" | "empty" | "carried-forward";
 
 export interface SettlementDoc {
   id: string;
@@ -45,6 +46,10 @@ export interface SettlementDoc {
   adjustmentsMinor?: number;
   entryCount: number;
   status: SettlementStatus;
+  /** carried-forward: the (<= 0) net this settlement moved to the organizer's next one. */
+  carriedMinor?: number | null;
+  /** carried-forward: the settlement that took the balance over (null until the next build). */
+  carriedInto?: string | null;
   heldFrom?: SettlementStatus | null;
   approvedBy?: string | null;
   paidBy?: string | null;
@@ -64,6 +69,27 @@ export interface SettlementAdjustment {
   reason: string;
   addedBy: string;
   addedAt: Timestamp;
+  /** manual: an admin's line; carry: a balance carried from an earlier settlement; tax: TCS/TDS by law. */
+  kind?: "manual" | "carry" | "tax";
+  /** Large manual lines need a second admin before the settlement can be approved. */
+  needsConfirm?: boolean;
+  confirmedBy?: string | null;
+}
+
+/** Manual lines above Rs 10,000 either way need a second admin (confirm) before approval. */
+export const ADJUSTMENT_DUAL_CONTROL_MINOR = 1_000_000;
+
+/** Payout tax settings (settlementConfig/taxes): rates in basis points, 0 = off. */
+export interface PayoutTaxes {
+  tcsBps: number;
+  tdsBps: number;
+}
+
+export async function readPayoutTaxes(tx?: FirebaseFirestore.Transaction): Promise<PayoutTaxes> {
+  const ref = db().collection(C.settlementConfig).doc("taxes");
+  const d = (tx ? await tx.get(ref) : await ref.get()).data() ?? {};
+  const bps = (v: unknown) => (typeof v === "number" && Number.isSafeInteger(v) && v > 0 && v <= 500 ? v : 0);
+  return { tcsBps: bps(d.tcsBps), tdsBps: bps(d.tdsBps) };
 }
 
 /** ₹10,00,000 either way per line. */
@@ -230,9 +256,49 @@ export async function buildSettlement(
     if (s.grossMinor - s.commissionMinor - s.refundsMinor + (s.adjustmentsMinor ?? 0) !== s.netMinor) {
       throw new DomainError("INTERNAL", "The settlement didn't reconcile.", { detail: { settlementId } });
     }
+    const [carriedSnap, taxes] = await Promise.all([
+      tx.get(db().collection(C.settlements).where("orgId", "==", input.orgId).where("status", "==", "carried-forward")),
+      readPayoutTaxes(tx),
+    ]);
     const status: SettlementStatus = s.entryCount === 0 ? "empty" : "pending-approval";
     const now = serverNow();
-    tx.update(sRef, { status, updatedAt: now });
+    // With new earnings: take over balances carried from earlier settlements,
+    // and hold back the payout taxes the law asks PULSE to collect / deduct.
+    const adjustments = [...(s.adjustments ?? [])];
+    if (status === "pending-approval") {
+      for (const c of carriedSnap.docs) {
+        const prev = c.data() as SettlementDoc;
+        if (prev.carriedInto || typeof prev.carriedMinor !== "number" || prev.carriedMinor === 0) continue;
+        const day = prev.periodEnd.toDate().toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+        adjustments.push({
+          id: `carry_${c.id}`.slice(0, 120), label: `Balance from payout up to ${day}`, amountMinor: prev.carriedMinor,
+          reason: "Refunds were more than the earnings in that payout, so the balance comes off this one.",
+          addedBy: "system", addedAt: now, kind: "carry",
+        });
+        tx.update(c.ref, { carriedInto: settlementId, updatedAt: now });
+      }
+      const base = Math.max(0, s.grossMinor - s.refundsMinor);
+      const tax = (bps: number) => Math.floor((base * bps) / 10_000);
+      const pct = (bps: number) => `${(bps / 100).toFixed(bps % 100 === 0 ? 0 : 2)}%`;
+      if (taxes.tcsBps > 0 && tax(taxes.tcsBps) > 0) {
+        adjustments.push({
+          id: "tax_tcs", label: `GST TCS (${pct(taxes.tcsBps)})`, amountMinor: -tax(taxes.tcsBps),
+          reason: "Tax collected at source under GST law on your net sales. It is credited to your GSTIN and shows in your GST portal.",
+          addedBy: "system", addedAt: now, kind: "tax",
+        });
+      }
+      if (taxes.tdsBps > 0 && tax(taxes.tdsBps) > 0) {
+        adjustments.push({
+          id: "tax_tds", label: `Income-tax TDS (${pct(taxes.tdsBps)})`, amountMinor: -tax(taxes.tdsBps),
+          reason: "Income tax deducted at source on your sales. It is credited against your PAN and shows in your Form 26AS.",
+          addedBy: "system", addedAt: now, kind: "tax",
+        });
+      }
+    }
+    const adjustmentsMinor = adjustments.reduce((t, a) => t + a.amountMinor, 0);
+    const netMinor = s.grossMinor - s.commissionMinor - s.refundsMinor + adjustmentsMinor;
+    tx.update(sRef, { status, adjustments, adjustmentsMinor, netMinor, updatedAt: now });
+    s.netMinor = netMinor;
     writeAudit(tx, {
       action: "settlement.built",
       actorUid: admin.uid,
@@ -255,13 +321,42 @@ export async function buildSettlement(
   });
 }
 
-export type SettlementAction = "approve" | "hold" | "release-hold" | "mark-paid";
+export type SettlementAction = "approve" | "hold" | "release-hold" | "mark-paid" | "carry-forward";
+
+const rupees = (minor: number) => `₹${(Math.abs(minor) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+
+/** The organizer's owner (who gets payout notices); read inside [tx] before any write. */
+async function payoutRecipient(tx: FirebaseFirestore.Transaction, orgId: string): Promise<string | null> {
+  const org = await tx.get(db().collection("organizers").doc(orgId));
+  const owner = org.data()?.ownerUid;
+  return typeof owner === "string" && owner ? owner : null;
+}
+
+/** Tells the organizer's owner what happened to a payout (Earnings → Payouts from PULSE). */
+function notifyPayout(
+  tx: FirebaseFirestore.Transaction,
+  ownerUid: string | null,
+  settlementId: string,
+  dedupe: string,
+  title: string,
+  body: string
+): void {
+  if (!ownerUid) return;
+  notify(tx, {
+    recipientUid: ownerUid,
+    kind: "payout",
+    title,
+    body,
+    dedupeKey: `${settlementId}:${dedupe}`,
+    link: { type: "payout", id: settlementId },
+  });
+}
 
 /** Refunds took back everything (or more): there is nothing to pay the organizer. */
 const nothingToPay = (s: SettlementDoc) =>
   precondition(
     `This settlement nets to ₹${(s.netMinor / 100).toFixed(2)}, so there is nothing to pay.`,
-    "Put it on hold; the amount is recovered from the organizer's next earnings."
+    "Carry it forward: the balance comes off the organizer's next payout."
   );
 
 export async function decideSettlement(
@@ -276,17 +371,34 @@ export async function decideSettlement(
     const snap = await tx.get(sRef);
     if (!snap.exists) throw notFound("We couldn't find that settlement.");
     const s = snap.data() as SettlementDoc;
+    const owner = await payoutRecipient(tx, s.orgId);
     const now = serverNow();
     const patch: Record<string, unknown> = { updatedAt: now };
     let next: SettlementStatus;
 
     switch (input.action) {
-      case "approve":
+      case "approve": {
         if (s.status !== "pending-approval") throw precondition("Only a settlement pending approval can be approved.");
         if (!(s.netMinor > 0)) throw nothingToPay(s);
+        const unconfirmed = (s.adjustments ?? []).filter((a) => a.needsConfirm && !a.confirmedBy);
+        if (unconfirmed.length) {
+          throw precondition(
+            `A second admin must confirm ${unconfirmed.map((a) => `"${a.label}"`).join(", ")} first.`,
+            "Lines above ₹10,000 need two admins."
+          );
+        }
         next = "approved";
         patch.approvedBy = admin.uid;
         patch.approvedAt = now;
+        break;
+      }
+      case "carry-forward":
+        if (s.status !== "pending-approval" && s.status !== "held") throw precondition("Only a settlement waiting for a decision can be carried forward.");
+        if (s.netMinor > 0) throw precondition("This settlement has money to pay. Approve it instead.");
+        next = "carried-forward";
+        patch.carriedMinor = s.netMinor;
+        patch.carriedInto = null;
+        patch.heldFrom = null;
         break;
       case "hold":
         if (s.status !== "pending-approval" && s.status !== "approved") throw precondition("This settlement can't be put on hold now.");
@@ -322,6 +434,21 @@ export async function decideSettlement(
     }
     patch.status = next;
     tx.update(sRef, patch);
+    const amount = rupees(s.netMinor);
+    const notice: Record<SettlementAction, [string, string]> = {
+      approve: [`Your payout of ${amount} is approved`, "It goes to your verified payout account in the next payout run."],
+      hold: [`Your payout of ${amount} is on hold`, "PULSE is checking something before paying it. Contact PULSE support if you have questions."],
+      "release-hold": [`Your payout of ${amount} is back in review`, "The hold was lifted. You'll hear from us when it's approved."],
+      "carry-forward": [
+        `Your payout balance of ${s.netMinor < 0 ? "−" : ""}${amount} moves to your next payout`,
+        "Refunds were more than the earnings this time, so the balance comes off your next payout.",
+      ],
+      "mark-paid": [
+        `${amount} paid to your account`,
+        `Bank reference ${String(patch.payoutReference ?? "")}. Open Earnings to see the statement.`,
+      ],
+    };
+    notifyPayout(tx, owner, input.settlementId, `${input.action}:${input.requestId}`, ...notice[input.action]);
     writeAudit(tx, {
       action: `settlement.${input.action}`,
       actorUid: admin.uid,
@@ -350,7 +477,7 @@ export async function adjustSettlement(
   admin: { uid: string; roleId: string },
   input:
     | { requestId: string; settlementId: string; op: "add"; label: string; amountMinor: number; reason: string }
-    | { requestId: string; settlementId: string; op: "remove"; adjustmentId: string; reason: string }
+    | { requestId: string; settlementId: string; op: "remove" | "confirm"; adjustmentId: string; reason: string }
 ): Promise<{ settlementId: string; netMinor: number; adjustmentsMinor: number; adjustments: number }> {
   const sRef = db().collection(C.settlements).doc(input.settlementId);
   const receipt = db().collection(C.commandReceipts).doc(`adjustSettlement_${admin.uid}_${input.requestId}`);
@@ -361,6 +488,7 @@ export async function adjustSettlement(
     const snap = await tx.get(sRef);
     if (!snap.exists) throw notFound("We couldn't find that settlement.");
     const s = snap.data() as SettlementDoc;
+    const owner = await payoutRecipient(tx, s.orgId);
     if (s.status !== "pending-approval" && s.status !== "held") {
       throw precondition(
         s.status === "approved" ? "This settlement is already approved." : "This settlement can't be changed now.",
@@ -384,19 +512,50 @@ export async function adjustSettlement(
         reason: input.reason.trim(),
         addedBy: admin.uid,
         addedAt: now,
+        kind: "manual",
+        needsConfirm: Math.abs(input.amountMinor) > ADJUSTMENT_DUAL_CONTROL_MINOR,
+        confirmedBy: null,
       };
       list.push(changed);
     } else {
       const i = list.findIndex((a) => a.id === input.adjustmentId);
       if (i < 0) throw notFound("That adjustment isn't on this settlement any more.");
       changed = list[i]!;
-      list.splice(i, 1);
+      if (input.op === "confirm") {
+        if (!changed.needsConfirm) throw precondition("This line doesn't need a second admin.");
+        if (changed.confirmedBy) throw precondition("This line is already confirmed.");
+        if (changed.addedBy === admin.uid) {
+          throw new DomainError("NOT_PERMITTED", "A different admin must confirm this line.", { nextStep: "Lines above ₹10,000 need two admins." });
+        }
+        changed = { ...changed, confirmedBy: admin.uid };
+        list[i] = changed;
+      } else {
+        if (changed.kind === "carry" || changed.kind === "tax") {
+          throw precondition(
+            changed.kind === "tax" ? "Tax lines follow the payout tax settings and can't be removed here." : "A carried balance can't be removed: it was already taken off an earlier payout."
+          );
+        }
+        list.splice(i, 1);
+      }
     }
     const adjustmentsMinor = list.reduce((t, a) => t + a.amountMinor, 0);
     const netMinor = s.grossMinor - s.commissionMinor - s.refundsMinor + adjustmentsMinor;
     tx.update(sRef, { adjustments: list, adjustmentsMinor, netMinor, updatedAt: now });
+    const kind = changed.amountMinor < 0 ? "deduction" : "credit";
+    if (input.op !== "confirm") notifyPayout(
+      tx,
+      owner,
+      input.settlementId,
+      `adjust:${input.requestId}`,
+      input.op === "add"
+        ? `A ${kind} of ${rupees(changed.amountMinor)} was added to your payout`
+        : `A ${kind} was removed from your payout`,
+      input.op === "add"
+        ? `${changed.label}: ${changed.reason}. Your payout is now ${rupees(netMinor)}.`
+        : `${changed.label} (${rupees(changed.amountMinor)}) no longer applies. Your payout is now ${rupees(netMinor)}.`
+    );
     writeAudit(tx, {
-      action: input.op === "add" ? "settlement.adjustment-added" : "settlement.adjustment-removed",
+      action: `settlement.adjustment-${input.op === "add" ? "added" : input.op === "confirm" ? "confirmed" : "removed"}`,
       actorUid: admin.uid,
       actorRole: `platform:${admin.roleId}`,
       resourceType: "settlement",

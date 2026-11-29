@@ -51,6 +51,7 @@ export function settlementOutcome(action: string, status: string): string {
     case "hold": return "Settlement placed on hold.";
     case "release-hold": return `Hold released (status: ${status}).`;
     case "mark-paid": return "Settlement marked paid with the payout reference.";
+    case "carry-forward": return "The balance moves to the organizer's next settlement.";
     default: return `Settlement updated (status: ${status}).`;
   }
 }

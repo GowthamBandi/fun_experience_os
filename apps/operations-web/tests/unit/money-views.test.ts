@@ -104,7 +104,7 @@ describe("settlement rows", () => {
 
   it("counts by stage; accruing and empty appear only under All", () => {
     const rows = [stl("a", "pending-approval", 10), stl("b", "approved", 10), stl("c", "held", 10), stl("d", "paid", 10), stl("e", "empty", 0), stl("f", "accruing", 0)];
-    expect(settlementCounts(rows)).toEqual({ approve: 1, pay: 1, held: 1, paid: 1, all: 6 });
+    expect(settlementCounts(rows)).toEqual({ approve: 1, pay: 1, held: 1, paid: 1, carried: 0, all: 6 });
     expect(filterSettlements(rows, "pay").map((r) => r.id)).toEqual(["b"]);
   });
 

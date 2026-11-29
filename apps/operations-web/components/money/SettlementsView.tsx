@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
-import { Banknote, Check, Hammer, MinusCircle, PauseCircle, PlayCircle, PlusCircle, Trash2 } from "lucide-react";
+import { Banknote, Check, Download, FileText, Forward, Hammer, MinusCircle, PauseCircle, PlayCircle, PlusCircle, Printer, ShieldCheck, Trash2 } from "lucide-react";
 import { Badge, Button, Card, CopyIdPill, DataTable, Drawer, Empty, ErrorState, PageHeader, Skeleton, SkeletonRows, Tabs, Truncated, type Column } from "@/components/pulse";
 import { ReadOnly } from "@/components/trust/TrustBits";
 import { PageContainer } from "@/components/shell/PageContainer";
@@ -12,7 +12,8 @@ import { CALLABLE_CAPABILITY, can } from "@/lib/console/capabilities";
 import { settlementOutcome } from "@/lib/console/outcomes";
 import { formatDate } from "@/lib/console/records";
 import { cn, inrMinor } from "@/lib/format";
-import { adjustSettlement, buildSettlement, decideSettlement } from "@/lib/governance-api";
+import { adjustSettlement, buildPayoutFile, buildSettlement, decideSettlement } from "@/lib/governance-api";
+import { settlementsCsv, statementHtml } from "@/lib/settlement-exports";
 import { useNow } from "@/lib/hooks";
 import {
   BUILD_SETTLEMENT_CONSEQUENCE,
@@ -45,10 +46,11 @@ const EMPTY: Record<SettlementTab, { emoji: string; title: string; body: string 
   pay: { emoji: "🏦", title: "No payouts to send", body: "Approved settlements wait here until the bank transfer is recorded." },
   held: { emoji: "⏸️", title: "Nothing on hold", body: "Settlements held for a fraud or dispute review appear here." },
   paid: { emoji: "✅", title: "Nothing paid yet", body: "Settlements marked paid, with their bank reference, move here." },
+  carried: { emoji: "↪️", title: "Nothing carried forward", body: "Settlements at ₹0 or less whose balance moved to the organizer's next payout appear here." },
   all: { emoji: "🏦", title: "No settlements yet", body: "Build one for an organizer once their events are completed." },
 };
 
-const ICON: Record<SettlementAction, ReactNode> = { approve: <Check />, hold: <PauseCircle />, "release-hold": <PlayCircle />, "mark-paid": <Banknote /> };
+const ICON: Record<SettlementAction, ReactNode> = { approve: <Check />, hold: <PauseCircle />, "release-hold": <PlayCircle />, "mark-paid": <Banknote />, "carry-forward": <Forward /> };
 
 export function SettlementsView() {
   return (
@@ -79,6 +81,9 @@ function Settlements() {
   const shown = useMemo(() => filterSettlements(rows, tab), [rows, tab]);
   const names = useOrgNames(useMemo(() => rows.map((r) => r.orgId), [rows]), "settlements");
   const attention = rows.filter(needsSettlementAction).length;
+  const canBankFile = can(role, CALLABLE_CAPABILITY.buildPayoutFile);
+  const payable = rows.filter((r) => r.status === "approved" && (r.netMinor ?? 0) > 0);
+  const [bankFile, setBankFile] = useState(false);
   const ready = !loading && !error;
   const selectedId = params.get("settlement");
   const selected = selectedId ? rows.find((r) => r.id === selectedId) ?? null : null;
@@ -127,11 +132,21 @@ function Settlements() {
         }
         subtitle="Organizer payouts built from the ledger of completed events. Approve, hold, release or mark paid with the bank reference. Above ₹50,000 the admin who approved cannot also mark it paid."
         actions={
-          canBuild ? (
-            <Button variant="primary" icon={<Hammer />} onClick={() => setBuilding(true)}>
-              Build settlement
+          <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" icon={<Download />} disabled={!ready || shown.length === 0} onClick={() => download(`settlements-${tab}-${todayIst(new Date())}.csv`, settlementsCsv(shown, names))}>
+              Export CSV
             </Button>
-          ) : null
+            {canBankFile ? (
+              <Button variant="ghost" icon={<FileText />} disabled={!ready || payable.length === 0} onClick={() => setBankFile(true)}>
+                Bank transfer file{payable.length ? ` (${payable.length})` : ""}
+              </Button>
+            ) : null}
+            {canBuild ? (
+              <Button variant="primary" icon={<Hammer />} onClick={() => setBuilding(true)}>
+                Build settlement
+              </Button>
+            ) : null}
+          </div>
         }
       />
 
@@ -157,6 +172,7 @@ function Settlements() {
 
       <SettlementDrawer open={!!selectedId} loading={loading} row={selected} names={names} now={now} onClose={() => setParam("settlement", null)} />
       <BuildSheet open={building} now={now} onClose={() => setBuilding(false)} />
+      <BankFileSheet open={bankFile} rows={payable} onClose={() => setBankFile(false)} />
     </PageContainer>
   );
 }
@@ -237,7 +253,7 @@ function SettlementDrawer({
   useEffect(() => setPayoutRef(""), [action]);
 
   const net = row ? inrMinor(row.netMinor) : "—";
-  const buttons = row ? settlementButtons(row.status) : [];
+  const buttons = row ? settlementButtons(row.status, row.netMinor) : [];
   const chosen = buttons.find((b) => b.action === action) ?? null;
   const approvedByMe = !!row && !!user && row.approvedBy === user.uid;
   const badge = row ? settlementStatusBadge(row) : null;
@@ -305,6 +321,16 @@ function SettlementDrawer({
 
             <Adjustments row={row} permitted={permitted} />
 
+            <div>
+              <Button
+                variant="ghost"
+                icon={<Printer />}
+                onClick={() => printStatement(row, names[row.orgId ?? ""] ?? row.orgId ?? "Organizer")}
+              >
+                Print statement
+              </Button>
+            </div>
+
             <Fields label="Settlement details">
               <Field label="Ledger entries">{row.entryCount ?? "—"}</Field>
               <Field label="Status">{row.status ?? "—"}</Field>
@@ -347,9 +373,11 @@ const signedInr = (minor: number) => (minor === 0 ? inrMinor(0) : `${minor < 0 ?
  * admin adds before approving. The organizer sees each line with its reason.
  */
 function Adjustments({ row, permitted }: { row: SettlementRow; permitted: boolean }) {
+  const { user } = useAdminSession();
   const book = useRef(new RequestIdBook("adjust"));
   const [mode, setMode] = useState<"deduct" | "credit" | null>(null);
   const [removing, setRemoving] = useState<SettlementAdjustmentRow | null>(null);
+  const [confirming, setConfirming] = useState<SettlementAdjustmentRow | null>(null);
   const [label, setLabel] = useState("");
   const [rupees, setRupees] = useState("");
   useEffect(() => {
@@ -415,6 +443,21 @@ function Adjustments({ row, permitted }: { row: SettlementRow; permitted: boolea
       }
     : null;
 
+  const confirmSpec: DecisionSpec | null = confirming
+    ? {
+        idKey: `${row.id}|confirm|${confirming.id}`,
+        title: `Confirm ${confirming.label}?`,
+        consequence: `You are the second admin for "${confirming.label}" (${signedInr(confirming.amountMinor)}). Lines above ₹10,000 need two admins before the settlement can be approved.`,
+        confirmLabel: "Confirm line",
+        tone: "volt",
+        reasonMin: 3,
+        execute: async (requestId, reason) => {
+          await adjustSettlement({ requestId, settlementId: row.id, op: "confirm", adjustmentId: confirming.id, reason });
+          return { tone: "ok", title: "Line confirmed", body: "The settlement can be approved now." };
+        },
+      }
+    : null;
+
   return (
     <section aria-label="Deductions and credits" className="flex flex-col gap-3">
       <SectionTitle>Deductions &amp; credits</SectionTitle>
@@ -425,11 +468,20 @@ function Adjustments({ row, permitted }: { row: SettlementRow; permitted: boolea
           {row.adjustments.map((a) => (
             <li key={a.id} className="flex items-start gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
-                <p className="text-[14px] font-semibold text-text">{a.label}</p>
+                <p className="flex flex-wrap items-center gap-2 text-[14px] font-semibold text-text">
+                  {a.label}
+                  {a.kind === "tax" ? <Badge tone="info">Tax</Badge> : a.kind === "carry" ? <Badge tone="info">Carried</Badge> : null}
+                  {a.awaitingSecond ? <Badge tone="warn">Needs 2nd admin</Badge> : null}
+                </p>
                 <p className="mt-0.5 text-[12px] text-text-3">{a.reason}</p>
               </div>
               <span className={cn("num font-display text-[15px] font-bold", a.amountMinor < 0 ? "text-err" : "text-ok")}>{signedInr(a.amountMinor)}</span>
-              {permitted && open ? (
+              {permitted && open && a.awaitingSecond && a.addedBy !== user?.uid ? (
+                <button type="button" aria-label={`Confirm ${a.label}`} onClick={() => setConfirming(a)} className="rounded-control p-1.5 text-text-3 hover:bg-white/5 hover:text-ok">
+                  <ShieldCheck aria-hidden className="h-4 w-4" />
+                </button>
+              ) : null}
+              {permitted && open && a.kind === "manual" ? (
                 <button type="button" aria-label={`Remove ${a.label}`} onClick={() => setRemoving(a)} className="rounded-control p-1.5 text-text-3 hover:bg-white/5 hover:text-err">
                   <Trash2 aria-hidden className="h-4 w-4" />
                 </button>
@@ -448,6 +500,61 @@ function Adjustments({ row, permitted }: { row: SettlementRow; permitted: boolea
       ) : null}
       <DecisionSheet spec={addSpec} book={book.current} onClose={() => setMode(null)} />
       <DecisionSheet spec={removeSpec} book={book.current} onClose={() => setRemoving(null)} />
+      <DecisionSheet spec={confirmSpec} book={book.current} onClose={() => setConfirming(null)} />
     </section>
   );
+}
+
+/** Saves [text] as a file in the browser. */
+function download(name: string, text: string, type = "text/csv;charset=utf-8") {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1_000);
+}
+
+/** Opens the settlement's statement in a new window, ready to print or save as PDF. */
+function printStatement(row: SettlementRow, orgName: string) {
+  const w = window.open("", "_blank", "noopener=no,width=820,height=900");
+  if (!w) return;
+  w.document.write(statementHtml(row, orgName, { name: "PULSE", address: "Operations" }));
+  w.document.close();
+  w.focus();
+  setTimeout(() => w.print(), 300);
+}
+
+/**
+ * Platform Owner: the bank bulk-transfer CSV for every approved payout, with
+ * full account details (decrypted on the server, audited). Upload it to the
+ * bank, then mark each settlement paid with its UTR.
+ */
+function BankFileSheet({ open, rows, onClose }: { open: boolean; rows: SettlementRow[]; onClose: () => void }) {
+  const book = useRef(new RequestIdBook("bank-file"));
+  const total = rows.reduce((t, r) => t + (r.netMinor ?? 0), 0);
+  const spec: DecisionSpec | null = open
+    ? {
+        idKey: `bank-file|${rows.map((r) => r.id).join(",")}`,
+        title: `Bank transfer file · ${rows.length} payout${rows.length === 1 ? "" : "s"} · ${inrMinor(total)}`,
+        consequence:
+          "Builds a CSV with each organizer's full bank or UPI details for your bank's bulk transfer upload. The details are decrypted on the server and this export is recorded in the audit log. Keep the file private and delete it after uploading. Then mark each settlement paid with its UTR.",
+        confirmLabel: "Download file",
+        tone: "volt",
+        reasonMin: 5,
+        reasonLabel: "Reason (kept in the audit trail)",
+        execute: async (_requestId, reason) => {
+          const out = await buildPayoutFile({ settlementIds: rows.map((r) => r.id), reason });
+          download(`pulse-payouts-${todayIst(new Date())}.csv`, out.csv);
+          return {
+            tone: out.skipped.length ? "info" : "ok",
+            title: `File ready: ${out.count} payout${out.count === 1 ? "" : "s"}, ${inrMinor(out.totalMinor)}`,
+            body: out.skipped.length ? `Skipped ${out.skipped.length}: ${out.skipped.map((s) => s.why).join(", ")}.` : "Upload it to your bank, then mark each settlement paid with its UTR.",
+          };
+        },
+      }
+    : null;
+  return <DecisionSheet spec={spec} book={book.current} onClose={onClose} />;
 }

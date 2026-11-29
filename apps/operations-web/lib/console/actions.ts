@@ -169,7 +169,7 @@ export function buildBuildSettlementPayload(input: { requestId: string; orgId: s
   };
 }
 
-export type SettlementAction = "approve" | "hold" | "release-hold" | "mark-paid";
+export type SettlementAction = "approve" | "hold" | "release-hold" | "mark-paid" | "carry-forward";
 
 export function buildDecideSettlementPayload(input: { requestId: string; settlementId: string; action: SettlementAction; note: string; payoutReference?: string }) {
   const payload: { requestId: string; settlementId: string; action: SettlementAction; note: string; payoutReference?: string } = {
@@ -187,11 +187,13 @@ export function buildDecideSettlementPayload(input: { requestId: string; settlem
 }
 
 /** Which settlement actions the server accepts from each status (mirrors settlements.ts). */
-export function settlementActionsFor(status: unknown): SettlementAction[] {
+export function settlementActionsFor(status: unknown, netMinor?: number | null): SettlementAction[] {
+  // Nothing to pay (refunds or deductions took it all): move the balance to the next payout.
+  const carry = typeof netMinor === "number" && netMinor <= 0;
   switch (status) {
-    case "pending-approval": return ["approve", "hold"];
+    case "pending-approval": return carry ? ["carry-forward", "hold"] : ["approve", "hold"];
     case "approved": return ["mark-paid", "hold"];
-    case "held": return ["release-hold"];
+    case "held": return carry ? ["release-hold", "carry-forward"] : ["release-hold"];
     default: return [];
   }
 }

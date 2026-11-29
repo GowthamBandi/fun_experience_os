@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Flag, LifeBuoy, Send } from "lucide-react";
 import { Badge, Button, Card, Empty, ErrorState, PageHeader, SkeletonRows, useToast, type BadgeTone } from "@/components/pulse";
@@ -200,7 +201,18 @@ export function SupportView() {
                 </div>
                 <p className="mt-1 text-[12.5px] text-text-3">
                   {current.kind === "report" ? "Problem report" : "Help request"} · {current.audience === "organizer" ? `Organizer ${current.orgId ?? ""}` : "Customer"} · user {current.uid}
-                  {current.context.type !== "none" ? ` · ${current.context.type} ${current.context.id}` : ""}
+                  {current.context.type === "settlement" && current.context.id ? (
+                    <>
+                      {" · about "}
+                      <Link href={`/settlements?tab=all&settlement=${encodeURIComponent(current.context.id)}`} className="underline decoration-dotted hover:text-text">
+                        payout {current.context.id.slice(-10)}
+                      </Link>
+                    </>
+                  ) : current.context.type !== "none" ? (
+                    ` · ${current.context.type} ${current.context.id}`
+                  ) : (
+                    ""
+                  )}
                   {current.resolveBy ? ` · resolve by ${formatDateTime(current.resolveBy)}` : ""}
                   {isOverdue(current) ? " · OVERDUE" : ""}
                 </p>

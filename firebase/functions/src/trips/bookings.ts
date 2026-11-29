@@ -25,7 +25,7 @@ import { notify } from "../platform/notify";
 import { logError, logWarn } from "../platform/log";
 import { assertWellFormed, docId, obj, requestId } from "../platform/callable";
 import { runCommand, bool, type Json } from "../catalog/common";
-import { C, CURRENCY, HOLD_MINUTES } from "../commerce/config";
+import { C, CURRENCY, HOLD_MINUTES, REFUND_DUAL_CONTROL_MINOR } from "../commerce/config";
 import { captureLines, commissionFor, postLedger, refundLines, refundSplit, type LedgerContext } from "../commerce/ledger";
 import { getPaymentProvider, verifyPaymentSignature } from "../commerce/provider";
 import { claimAllows, providerPaymentRef, raiseRiskAlert, writeClaim } from "../commerce/shared";
@@ -122,7 +122,11 @@ export interface TripRefundDoc {
   chargesMinor?: number;
   currency: string;
   /** under-review: a duplicate capture held for an admin; never sent automatically. */
-  status: "under-review" | "approved" | "processing" | "completed" | "failed";
+  status: "under-review" | "approved" | "processing" | "completed" | "failed" | "rejected";
+  /** Admins who approved an under-review refund (two different ones above ₹10,000). */
+  approvals?: string[];
+  decidedBy?: string | null;
+  decisionNote?: string | null;
   reason: "customer-cancellation" | "departure-cancelled" | "payment-orphaned" | "duplicate-capture";
   providerPaymentId: string | null;
   providerRefundId: string | null;
@@ -343,7 +347,11 @@ export async function reserveTripSeatsCommand(uid: string, data: unknown) {
       room, priceDelta: (dep.priceDelta as number) ?? 0, travellers, addOns: c.addOns, addOnIds,
       depositPerPerson: depositPerPerson(c), payInFull,
     });
-    const charged = computeCharges(await chargesFor(tx, trip.orgId as string, "trips"), base.total * 100, travellers);
+    const charged = computeCharges(
+      await chargesFor(tx, trip.orgId as string, "trips", { waived: trip.feesWaived === true }),
+      base.total * 100,
+      travellers
+    );
     const quote = withCharges(base, charged.totalMinor / 100);
     if (!(quote.dueNow > 0)) throw precondition("This booking doesn't need a payment.");
 
@@ -1094,4 +1102,65 @@ export async function resolveTripRefundId(entity: { notes?: unknown; id?: unknow
     if (!q.empty) return q.docs[0]!.id;
   }
   return null;
+}
+
+/* -------------------------------------------------- admin review (duplicates) */
+
+/**
+ * Admin: decides a trip refund held for review (a duplicate capture). Approve
+ * sends it to the provider after the commit; above ₹10,000 it needs two
+ * different admins. Reject leaves the money where it is (e.g. the customer
+ * meant to pay twice for two bookings), with the reason recorded.
+ */
+export async function decideTripRefundCommand(
+  admin: { uid: string; roleId: string },
+  input: { requestId: string; refundId: string; decision: "approve" | "reject"; note: string }
+): Promise<{ refundId: string; status: TripRefundDoc["status"]; approvals: number }> {
+  const ref = tripRefundRef(input.refundId);
+  const out = await db().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw notFound("We couldn't find that trip refund.");
+    const r = snap.data() as TripRefundDoc;
+    if (r.status !== "under-review") {
+      return { refundId: input.refundId, status: r.status, approvals: (r.approvals ?? []).length, send: false };
+    }
+    const now = serverNow();
+    if (input.decision === "reject") {
+      tx.update(ref, { status: "rejected", decidedBy: admin.uid, decisionNote: input.note, updatedAt: now });
+      writeAudit(tx, {
+        action: "trips.refund-rejected", actorUid: admin.uid, actorRole: `platform:${admin.roleId}`, resourceType: "tripRefund",
+        resourceId: input.refundId, orgId: r.orgId, after: { status: "rejected", amountMinor: r.amountMinor }, reason: input.note,
+        requestId: input.requestId, source: "operations-console",
+      });
+      return { refundId: input.refundId, status: "rejected" as const, approvals: (r.approvals ?? []).length, send: false };
+    }
+    const approvals = [...new Set([...(r.approvals ?? []), admin.uid])];
+    const needed = r.amountMinor > REFUND_DUAL_CONTROL_MINOR ? 2 : 1;
+    const done = approvals.length >= needed;
+    tx.update(ref, {
+      approvals,
+      ...(done ? { status: "approved", decidedBy: admin.uid, decisionNote: input.note } : {}),
+      updatedAt: now,
+    });
+    writeAudit(tx, {
+      action: done ? "trips.refund-approved" : "trips.refund-first-approval", actorUid: admin.uid, actorRole: `platform:${admin.roleId}`,
+      resourceType: "tripRefund", resourceId: input.refundId, orgId: r.orgId,
+      after: { approvals: approvals.length, needed, amountMinor: r.amountMinor }, reason: input.note,
+      requestId: input.requestId, source: "operations-console",
+    });
+    if (done) {
+      notify(tx, {
+        recipientUid: r.customerUid,
+        kind: "refund-update",
+        title: "Your extra trip payment is being refunded",
+        body: `You were charged twice. The extra ₹${(r.amountMinor / 100).toFixed(2)} is on its way back to you (5–7 working days).`,
+        dedupeKey: `trip-dup-refund:${input.refundId}`,
+        link: { type: "trip-booking", id: r.bookingId },
+      });
+    }
+    return { refundId: input.refundId, status: (done ? "approved" : "under-review") as TripRefundDoc["status"], approvals: approvals.length, send: done };
+  });
+  if (out.send) await executeTripRefund(input.refundId);
+  const final = (await ref.get()).data() as TripRefundDoc;
+  return { refundId: out.refundId, status: final.status, approvals: out.approvals };
 }
