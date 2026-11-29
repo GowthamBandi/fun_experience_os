@@ -74,6 +74,11 @@ export const MAX_CHARGES = 5;
 export const MAX_CHARGE_BPS = 2_000;
 /** ₹5,000 per person or booking (and per cap). */
 export const MAX_CHARGE_FIXED_MINOR = 500_000;
+/** All percent charges together: 25% of the ticket. */
+export const MAX_TOTAL_BPS = 2_500;
+/** All fixed charges together: ₹500 per person, ₹1,000 per booking. */
+export const MAX_TOTAL_PER_PERSON_MINOR = 50_000;
+export const MAX_TOTAL_PER_BOOKING_MINOR = 100_000;
 /** 28%: the highest GST slab. */
 export const MAX_GST_BPS = 2_800;
 export const CATEGORY_RE = /^[a-z0-9][a-z0-9-]{1,39}$/;
@@ -94,7 +99,7 @@ export function parseCharges(raw: unknown): CustomerCharge[] {
   if (!Array.isArray(raw)) throw bad("Charges must be a list.");
   if (raw.length > MAX_CHARGES) throw bad(`Add at most ${MAX_CHARGES} charges.`);
   const seen = new Set<string>();
-  return raw.map((r, i) => {
+  const list: CustomerCharge[] = raw.map((r, i) => {
     const n = i + 1;
     if (!r || typeof r !== "object") throw bad(`Charge ${n} is incomplete.`);
     const c = r as Record<string, unknown>;
@@ -121,6 +126,17 @@ export function parseCharges(raw: unknown): CustomerCharge[] {
     const amt = wholeRupees(c.amountMinor, n, "amount");
     return { id, label, basis, bps: null, amountMinor: amt, minMinor: null, maxMinor: null, refundable: c.refundable };
   });
+  const sum = (b: ChargeBasis, f: (c: CustomerCharge) => number) => list.filter((c) => c.basis === b).reduce((t, c) => t + f(c), 0);
+  if (sum("percent", (c) => c.bps ?? 0) > MAX_TOTAL_BPS) {
+    throw bad(`Percent charges add up to more than ${MAX_TOTAL_BPS / 100}% of the ticket. Customers would pay too much on top.`);
+  }
+  if (sum("per-person", (c) => c.amountMinor ?? 0) > MAX_TOTAL_PER_PERSON_MINOR) {
+    throw bad(`Per-person charges add up to more than ₹${MAX_TOTAL_PER_PERSON_MINOR / 100} per person.`);
+  }
+  if (sum("per-booking", (c) => c.amountMinor ?? 0) > MAX_TOTAL_PER_BOOKING_MINOR) {
+    throw bad(`Per-booking charges add up to more than ₹${MAX_TOTAL_PER_BOOKING_MINOR / 100} per booking.`);
+  }
+  return list;
 }
 
 export function parseGstBps(raw: unknown): number {
@@ -265,7 +281,14 @@ export async function proposeCustomerCharges(
       const org = await tx.get(db().collection("organizers").doc(s.orgId));
       if (!org.exists) throw notFound("We couldn't find that organizer.");
     }
+    // One open proposal per scope and kind: a newer one replaces the older,
+    // so approving an old one can't silently undo the latest intent.
+    const older = await tx.get(changesCol().where("scope", "==", scope).where("status", "==", "pending"));
     const now = serverNow();
+    for (const o of older.docs) {
+      if ((o.data() as ChargeChangeDoc).kind !== input.kind) continue;
+      tx.update(o.ref, { status: "rejected", decidedBy: admin.uid, decidedAt: now, decisionNote: `Replaced by a newer proposal (${id}).` });
+    }
     const doc: ChargeChangeDoc = {
       id,
       scope,

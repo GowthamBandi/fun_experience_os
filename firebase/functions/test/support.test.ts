@@ -68,6 +68,27 @@ describe("support requests", () => {
     expect(await doc(r.id)).toMatchObject({ audience: "organizer", orgId });
   });
 
+  test("an organizer request needs membership even with no link; a payout link must be the organizer's own", async () => {
+    const outsider = uniq("cust");
+    const uid = uniq("owner");
+    const orgId = uniq("org");
+    expect(await callCode(support.submitSupportRequest, {
+      requestId: rid(), audience: "organizer", orgId, kind: "help", topic: "payouts", message: "Please change our payout bank account.",
+    }, phoneCtx(outsider))).toBe("NOT_PERMITTED");
+    await db().doc(`settlements/stl_${orgId}_1`).set({ orgId, status: "approved" });
+    await db().doc(`settlements/stl_other_1`).set({ orgId: "someone-else", status: "approved" });
+    // A customer can't point at a payout at all.
+    expect(await callCode(support.submitSupportRequest, {
+      requestId: rid(), kind: "help", topic: "payouts", message: "Where is the money for this one?", context: { type: "settlement", id: `stl_${orgId}_1` },
+    }, phoneCtx(outsider))).toBe("NOT_FOUND");
+    await db().doc(`memberships/${orgId}__${uid}`).set({ orgId, uid, role: "owner", status: "active", permissions: [], eventScope: { all: true, eventIds: [] } });
+    expect(await callCode(support.submitSupportRequest, {
+      requestId: rid(), audience: "organizer", orgId, kind: "help", topic: "payouts", message: "Where is the money for this one?", context: { type: "settlement", id: "stl_other_1" },
+    }, phoneCtx(uid))).toBe("NOT_FOUND");
+    const ok = await submit(uid, { audience: "organizer", orgId, topic: "payouts", message: "Where is the money for this one?", context: { type: "settlement", id: `stl_${orgId}_1` } });
+    expect((await doc(ok.id)).context).toEqual({ type: "settlement", id: `stl_${orgId}_1` });
+  });
+
   test("ops reply → the opener is notified; the opener replies → open again; resolved is closed", async () => {
     const uid = uniq("cust");
     const r = await submit(uid);

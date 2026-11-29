@@ -263,7 +263,15 @@ export async function requestRefund(
       throw precondition("This booking has no payment that can be refunded.");
     }
     // An organizer refunds from the ticket money; PULSE's customer charges aren't theirs to return.
-    const refundable = refundShare(payment, 100, false).amountMinor - refundShare(payment, 100, false).chargesMinor;
+    // Requests still waiting on a decision count too, so two requests can't
+    // promise the same money (the second could never be approved).
+    const open = await tx.get(db().collection("refunds").where("paymentId", "==", payment.id));
+    const waiting = open.docs
+      .map((d) => d.data() as RefundDoc)
+      .filter((r) => ["requested", "under-review", "approved"].includes(r.status) && !r.ledgerPosted)
+      .reduce((t, r) => t + r.amountMinor, 0);
+    const refundable = Math.max(0, refundShare(payment, 100, false).amountMinor - refundShare(payment, 100, false).chargesMinor - waiting);
+    if (refundable < 1) throw precondition("A refund for this booking is already waiting for a decision.");
     if (input.amountMinor < 1 || input.amountMinor > refundable) {
       throw new DomainError("INVALID_INPUT", `The refund must be between ₹0.01 and ₹${(refundable / 100).toFixed(2)}.`);
     }

@@ -98,6 +98,9 @@ describe("organizer messages to attendees", () => {
     const w = await world();
     expect(await callCode(catalog.messageEventAttendees, { requestId: rid(), orgId: w.orgId, eventId: w.eventId, text: "Bring whites please" }, phoneCtx(w.viewer))).toBe("NOT_PERMITTED");
     expect(await callCode(catalog.messageEventAttendees, { requestId: rid(), orgId: w.orgId, eventId: w.eventId, text: "hi" }, phoneCtx(w.staff))).toBe("INVALID_INPUT");
+    for (const bad of ["Pay the balance at bit.ly/xyz", "Call me on 98765 43210", "Send ₹200 to ravi@ybl"]) {
+      expect(await callCode(catalog.messageEventAttendees, { requestId: rid(), orgId: w.orgId, eventId: w.eventId, text: bad }, phoneCtx(w.staff))).toBe("INVALID_INPUT");
+    }
     const r = await send(w.staff, w, "Court 3 tonight, not court 1. Bring whites.");
     expect(r.recipients).toBe(4);
     for (const p of w.people) {

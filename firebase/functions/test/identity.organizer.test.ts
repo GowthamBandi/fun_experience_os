@@ -54,12 +54,25 @@ describe("updateMyProfile", () => {
     expect(JSON.stringify(pub.data())).not.toContain("1995");
   });
 
-  test("rejects under-13s, impossible dates and unknown genders", async () => {
+  test("rejects under-18s, impossible dates and unknown genders", async () => {
     const thisYear = new Date().getUTCFullYear();
     await expectCode(updateMyProfile(parseUpdateProfile({ displayName: "Kid", birthDate: `${thisYear - 10}-01-01`, gender: "man" }), applicant), "NOT_ELIGIBLE");
+    await expectCode(updateMyProfile(parseUpdateProfile({ displayName: "Teen", birthDate: `${thisYear - 17}-01-01`, gender: "man" }), applicant), "NOT_ELIGIBLE");
     expect(() => parseUpdateProfile({ displayName: "Asha", birthDate: "1995-02-30", gender: "woman" })).toThrow();
     expect(() => parseUpdateProfile({ displayName: "Asha", birthDate: "1995-01-01", gender: "robot" })).toThrow();
     expect(() => parseUpdateProfile({ displayName: "A", birthDate: "1995-01-01", gender: "woman" })).toThrow();
+  });
+
+  test("names and bios keep contact details out; the date of birth is set once", async () => {
+    for (const displayName of ["Ravi 9876543210", "win at spam.com", "pay ravi@ybl"]) {
+      expect(() => parseUpdateProfile({ displayName, birthDate: "1995-01-01", gender: "man" })).toThrow();
+    }
+    expect(() => parseUpdateProfile({ displayName: "Ravi", bio: "WhatsApp me on t.me/ravi", birthDate: "1995-01-01", gender: "man" })).toThrow();
+    const actor = { ...applicant, uid: `${applicant.uid}-dob` };
+    await updateMyProfile(parseUpdateProfile({ displayName: "Ravi", birthDate: "2001-01-01", gender: "man" }), actor);
+    // Same date again (re-saving the name) is fine; a different one isn't.
+    await updateMyProfile(parseUpdateProfile({ displayName: "Ravi K", birthDate: "2001-01-01", gender: "man" }), actor);
+    await expectCode(updateMyProfile(parseUpdateProfile({ displayName: "Ravi K", birthDate: "1980-01-01", gender: "man" }), actor), "NOT_PERMITTED");
   });
 });
 

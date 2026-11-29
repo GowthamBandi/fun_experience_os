@@ -65,6 +65,11 @@ describe("charge rules", () => {
     expect(() => parseCharges([{ ...CONVENIENCE, amountMinor: 1_050 }])).toThrow(/whole rupees/);
     expect(() => parseCharges([FEE, FEE])).toThrow(/different name/);
     expect(() => parseCharges([{ label: "X", basis: "percent", bps: 100, refundable: true }])).toThrow(/2 to 40/);
+    const pct = (i: number) => ({ label: `Fee ${i}`, basis: "percent", bps: 1_000, refundable: false });
+    expect(() => parseCharges([pct(1), pct(2), pct(3)])).toThrow(/more than 25%/);
+    expect(parseCharges([pct(1), { ...pct(2), bps: 1_500 }])).toHaveLength(2);
+    expect(() => parseCharges([{ ...CONVENIENCE, amountMinor: 50_100 }])).toThrow(/₹500 per person/);
+    expect(() => parseCharges([{ label: "Booking fee", basis: "per-booking", amountMinor: 100_100, refundable: false }])).toThrow(/₹1000 per booking/);
   });
 
   test("two admins: one proposes, a different one approves; an override can be removed again", async () => {
@@ -91,6 +96,19 @@ describe("charge rules", () => {
     const r = await call<{ changeId: string }>(commerce.proposeCustomerCharges, { ...input, requestId: rid(), charges: [CONVENIENCE] }, adminCtx("admin-a"));
     await call(commerce.decideCustomerCharges, { requestId: rid(), changeId: r.changeId, decision: "reject", note: "Not now" }, adminCtx("admin-b"));
     expect((await getDoc<{ events: unknown }>(`customerCharges/org_${orgId}`))!.events).toBeNull();
+  });
+
+  test("a newer proposal for the same scope and kind replaces the waiting one", async () => {
+    const orgId = uniq("org");
+    await seedOrg(orgId);
+    const scope = { type: "organizer", orgId };
+    const a = await call<{ changeId: string }>(commerce.proposeCustomerCharges, { requestId: rid(), scope, kind: "events", charges: [FEE], note: "First" }, adminCtx("admin-a"));
+    const t = await call<{ changeId: string }>(commerce.proposeCustomerCharges, { requestId: rid(), scope, kind: "trips", charges: [FEE], note: "Trips" }, adminCtx("admin-a"));
+    const b = await call<{ changeId: string }>(commerce.proposeCustomerCharges, { requestId: rid(), scope, kind: "events", charges: [CONVENIENCE], note: "Second" }, adminCtx("admin-a"));
+    expect(await getDoc(`customerChargeChanges/${a.changeId}`)).toMatchObject({ status: "rejected", decisionNote: expect.stringMatching(/Replaced/) });
+    expect(await getDoc(`customerChargeChanges/${t.changeId}`)).toMatchObject({ status: "pending" });
+    expect(await getDoc(`customerChargeChanges/${b.changeId}`)).toMatchObject({ status: "pending" });
+    expect(await callCode(commerce.decideCustomerCharges, { requestId: rid(), changeId: a.changeId, decision: "approve", note: "Late" }, adminCtx("admin-b"))).toBe("PRECONDITION");
   });
 
   test("a change with a future start date waits until the job applies it", async () => {
@@ -219,6 +237,11 @@ describe("event bookings with charges", () => {
     });
     const tooMuch = await callErr(commerce.requestRefund, { requestId: rid(), orgId, bookingId: bk.bookingId, amountMinor: 50_001, reason: "Goodwill" }, phoneCtx(owner));
     expect(tooMuch.code).toBe("INVALID_INPUT");
+    // A second request can only ask for what the first one left.
+    await call(commerce.requestRefund, { requestId: rid(), orgId, bookingId: bk.bookingId, amountMinor: 30_000, reason: "Goodwill" }, phoneCtx(owner));
+    expect(await callCode(commerce.requestRefund, { requestId: rid(), orgId, bookingId: bk.bookingId, amountMinor: 30_000, reason: "Goodwill again" }, phoneCtx(owner))).toBe("INVALID_INPUT");
+    await call(commerce.requestRefund, { requestId: rid(), orgId, bookingId: bk.bookingId, amountMinor: 20_000, reason: "The rest" }, phoneCtx(owner));
+    expect(await callCode(commerce.requestRefund, { requestId: rid(), orgId, bookingId: bk.bookingId, amountMinor: 100, reason: "One more" }, phoneCtx(owner))).toBe("PRECONDITION");
   });
 
   test("free and complimentary bookings never pay charges", async () => {

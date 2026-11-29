@@ -39,6 +39,8 @@ describe("customer charges", () => {
     expect(chargesProblem([{ ...fee, value: "21" }])).toMatch(/between 0.01% and 20%/);
     expect(chargesProblem([{ ...conv, value: "10.5" }])).toMatch(/whole rupees/);
     expect(chargesProblem([fee, { ...fee }])).toMatch(/different name/);
+    expect(chargesProblem([{ ...fee, label: "Fee A", value: "10" }, { ...fee, label: "Fee B", value: "10" }, { ...fee, label: "Fee C", value: "10" }])).toMatch(/more than 25%/);
+    expect(chargesProblem([{ ...conv, value: "501" }])).toMatch(/₹500 per person/);
     expect(chargesProblem([{ ...emptyCharge(), label: "X", value: "1" }])).toMatch(/2 to 40/);
     expect(chargesProblem([{ ...fee, min: "60", max: "50" }])).toMatch(/minimum is above/);
     expect(chargesProblem([{ ...fee, label: "GST extra" }])).toMatch(/GST is set separately/);

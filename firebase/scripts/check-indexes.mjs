@@ -107,6 +107,8 @@ export const QUERIES = [
   Q("BH03", "backend", "publicReviews", ["orgId"], null, [["createdAt", "desc"]], ["firebase/functions/src/catalog/history.ts", `collection("publicReviews").where("orgId"`],
     "Newest 500 published reviews of one organizer, grouped by event / departure in memory."),
   Q("BC01", "backend", "customerChargeChanges", ["status"], "effectiveFrom", [], ["firebase/functions/src/commerce/charges.ts", `where("effectiveFrom", "<="`], "applyScheduledCharges: approved changes whose start date has come"),
+  Q("BC03", "backend", "customerChargeChanges", ["scope", "status"], null, [], ["firebase/functions/src/commerce/charges.ts", `where("scope", "==", scope)`], "proposeCustomerCharges: the waiting proposal a newer one replaces"),
+  Q("BR10", "backend", "refunds", ["paymentId"], null, [], ["firebase/functions/src/commerce/refunds.ts", `collection("refunds").where("paymentId"`], "requestRefund: requests still waiting on the same payment (automatic single-field index)"),
   Q("BC02", "backend", "settlements", ["orgId", "status"], null, [], ["firebase/functions/src/commerce/settlements.ts", `where("status", "==", "carried-forward")`], "buildSettlement: balances carried from earlier settlements"),
   // platform/retention.ts (scheduled clean-up). R01/R02 run on a collection
   // passed in as a variable, which the chain scanner can't resolve.

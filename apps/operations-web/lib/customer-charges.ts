@@ -20,6 +20,10 @@ export const BASIS_LABEL: Record<ChargeBasis, string> = {
 export const MAX_CHARGES = 5;
 export const MAX_PERCENT = 20;
 export const MAX_FIXED_RUPEES = 5_000;
+/** All charges together (mirrors the server): 25% of the ticket, ₹500 per person, ₹1,000 per booking. */
+export const MAX_TOTAL_PERCENT = 25;
+export const MAX_TOTAL_PER_PERSON = 500;
+export const MAX_TOTAL_PER_BOOKING = 1_000;
 
 /** One row in the editor: [value] is what the admin typed (percent or rupees). */
 export interface ChargeDraft {
@@ -104,6 +108,12 @@ export function chargesProblem(rows: ChargeDraft[]): string | null {
       return `Charge ${n}: the amount must be whole rupees from ₹1 to ₹${MAX_FIXED_RUPEES.toLocaleString("en-IN")}.`;
     }
   }
+  const total = (b: ChargeBasis) => rows.filter((r) => r.basis === b).reduce((t, r) => t + (num(r.value) ?? 0), 0);
+  if (Math.round(total("percent") * 100) > MAX_TOTAL_PERCENT * 100) {
+    return `Percent charges add up to more than ${MAX_TOTAL_PERCENT}% of the ticket. Customers would pay too much on top.`;
+  }
+  if (total("per-person") > MAX_TOTAL_PER_PERSON) return `Per-person charges add up to more than ₹${MAX_TOTAL_PER_PERSON} per person.`;
+  if (total("per-booking") > MAX_TOTAL_PER_BOOKING) return `Per-booking charges add up to more than ₹${MAX_TOTAL_PER_BOOKING} per booking.`;
   return null;
 }
 

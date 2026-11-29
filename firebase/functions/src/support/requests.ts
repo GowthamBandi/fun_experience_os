@@ -131,8 +131,16 @@ const TOPIC_LABEL: Record<SupportTopic, string> = {
   "no-show-host": "Host didn't show", "misleading-listing": "Misleading listing", venue: "Venue problem", spam: "Spam or scam",
 };
 
-/** Checks the linked record belongs to the caller (so a report can't point at someone else's booking). */
+/**
+ * Checks the caller may speak for what the request names: an organizer request
+ * needs an active membership of that organizer, and a linked record must be the
+ * caller's own (a booking) or their organizer's (a listing, a settlement).
+ */
 async function assertContext(uid: string, input: SubmitSupportInput): Promise<void> {
+  if (input.audience === "organizer") {
+    const m = await db().collection("memberships").doc(`${input.orgId}__${uid}`).get();
+    if (!m.exists || m.data()?.status !== "active") throw new DomainError("NOT_PERMITTED", "You're not part of this organizer.");
+  }
   const { type, id } = input.context;
   if (type === "none" || !id) return;
   const own = async (collection: string, field: string) => {
@@ -142,9 +150,14 @@ async function assertContext(uid: string, input: SubmitSupportInput): Promise<vo
   if (type === "booking") return own("bookings", "customerUid");
   if (type === "trip-booking") return own("tripBookings", "customerUid");
   if (type === "listing" || type === "organizer") {
-    if (!input.orgId) throw notFound("Open your organizer workspace first.");
-    const m = await db().collection("memberships").doc(`${input.orgId}__${uid}`).get();
-    if (!m.exists || m.data()?.status !== "active") throw new DomainError("NOT_PERMITTED", "You're not part of this organizer.");
+    if (input.audience !== "organizer") throw notFound("Open your organizer workspace first.");
+    return;
+  }
+  if (type === "settlement") {
+    if (input.audience !== "organizer") throw notFound("We couldn't find that payout.");
+    const snap = await db().collection("settlements").doc(id).get();
+    if (!snap.exists || snap.data()?.orgId !== input.orgId) throw notFound("We couldn't find that payout.");
+    return;
   }
   // event / trip: public listings, nothing to own.
 }

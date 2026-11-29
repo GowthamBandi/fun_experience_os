@@ -75,6 +75,16 @@ service cloud.firestore {
 
     // Online identity. Public to signed-in users; the owner may edit only the
     // whitelisted, validated fields.
+    // No phone numbers, links, emails or UPI IDs in text others read
+    // (mirrors functions/src/platform/contactText.ts).
+    function noContact(s) {
+      let t = s.lower();
+      return !t.matches('.*([0-9][ ().-]*){6,}.*')
+        && !t.matches('.*([a-z][a-z0-9+.-]*://|www[.]|t[.]me|wa[.]me|bit[.]ly).*')
+        && !t.matches('.*[a-z0-9-][.](com|in|net|org|io|me|co|ly|link|app|xyz|site|online|info|shop|store|biz)([^a-z].*)?')
+        && !t.matches('.*[a-z0-9._-]@[a-z].*');
+    }
+
     match /publicProfiles/{userId} {
       allow read: if user() || isAdmin();
       allow create, update: if user() && uid() == userId
@@ -82,7 +92,8 @@ service cloud.firestore {
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() >= 2
         && request.resource.data.displayName.size() <= 30
-        && (!('bio' in request.resource.data) || (request.resource.data.bio is string && request.resource.data.bio.size() <= 160))
+        && noContact(request.resource.data.displayName)
+        && (!('bio' in request.resource.data) || (request.resource.data.bio is string && request.resource.data.bio.size() <= 160 && noContact(request.resource.data.bio)))
         && (!('avatarSeed' in request.resource.data) || (request.resource.data.avatarSeed is string && request.resource.data.avatarSeed.size() <= 64))
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;

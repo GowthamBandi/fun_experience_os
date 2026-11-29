@@ -303,20 +303,24 @@ describe("I3 refund ceiling", () => {
     const staff = uniq("refunder");
     await seedMembership(orgId, staff, { permissions: ["refunds.request"], eventIds: "all" });
 
-    // Each request is individually within the refundable amount; together they are not.
+    // Requests made at once still fit together (waiting requests count); with
+    // the customer's own cancellation and the event sweep they do not.
     const reqs = await Promise.all(
       [1, 2, 3].map(() =>
         call<{ refundId: string; status: string }>(
           commerce.requestRefund,
-          { requestId: rid(), orgId, bookingId: b.bookingId, amountMinor: 60_000, reason: "Venue lights failed" },
+          { requestId: rid(), orgId, bookingId: b.bookingId, amountMinor: 30_000, reason: "Venue lights failed" },
           phoneCtx(staff)
         )
       )
     );
     expect(reqs.map((x) => x.status)).toEqual(["under-review", "under-review", "under-review"]);
-    // Over-asking is refused up front.
+    // Over-asking is refused up front, including what the waiting requests already ask for.
     expect(
       await callCode(commerce.requestRefund, { requestId: rid(), orgId, bookingId: b.bookingId, amountMinor: 99_901, reason: "Too much" }, phoneCtx(staff))
+    ).toBe("INVALID_INPUT");
+    expect(
+      await callCode(commerce.requestRefund, { requestId: rid(), orgId, bookingId: b.bookingId, amountMinor: 10_000, reason: "Over what is left" }, phoneCtx(staff))
     ).toBe("INVALID_INPUT");
 
     const decideRids = reqs.map(() => rid());
@@ -379,7 +383,12 @@ describe("I3 refund ceiling", () => {
       call<{ refundId: string }>(commerce.requestRefund, { requestId: rid(), orgId, bookingId: b.bookingId, amountMinor, reason: "Partial" }, phoneCtx(staff));
     const r1 = await mk(20_001);
     const r2 = await mk(29_999);
-    const r3 = await mk(29_999);
+    // A third request no longer fits (waiting requests count) ...
+    expect(await callCode(commerce.requestRefund, { requestId: rid(), orgId, bookingId: b.bookingId, amountMinor: 29_999, reason: "Partial" }, phoneCtx(staff))).toBe("PRECONDITION");
+    // ... but one made before that rule may still be waiting: the approval-time ceiling must hold.
+    const r3 = { refundId: `${r2.refundId}-legacy` };
+    const r2doc = (await db().doc(`refunds/${r2.refundId}`).get()).data()!;
+    await db().doc(`refunds/${r3.refundId}`).set({ ...r2doc, id: r3.refundId });
     const codes = await Promise.all(
       [r1, r2, r3].map((x, i) => codeOfCall(call(commerce.decideRefund, { requestId: rid(), refundId: x.refundId, decision: "approve", note: "OK then" }, adminCtx(`a${i}`))))
     );

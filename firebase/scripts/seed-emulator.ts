@@ -705,6 +705,70 @@ async function summary() {
   console.log(`\n${TAG} Console: admin@pulse.test / PulseAdmin#2026 (platform owner), ops@pulse.test / PulseOps#2026 (super-admin)`);
 }
 
+// ------------------------------------------------------------------ trips
+
+/** A complete trip, as PULSE's TripDraft.toJson sends it. */
+function tripDraft(hostTripId: string, t: Json): Json {
+  const day = (title: string, stay: string, walk: string) => ({
+    title, summary: "", activities: [{ time: "9:00 AM", title: walk, detail: "", icon: "hiking" }],
+    meals: [], mealPlan: [{ meal: "dinner", time: "8:00 PM", place: stay || "On the way", menu: "Thali", diets: ["veg"] }], stay, travel: "", overnightTransit: false,
+  });
+  const at = (days: number, hour: number) => new Date(Date.parse(istAt(days, hour))).toISOString();
+  return {
+    tagline: t.tagline, title: t.title, destination: t.destination, region: "south", style: "weekend",
+    startCity: t.startCity, route: [t.startCity, t.destination, t.startCity], highlights: t.highlights,
+    days: [day("Departure", t.stay, "Board and meet the group"), day(t.destination, t.stay, t.highlights[0]), day("Return", "", "Breakfast and drive back")],
+    stays: [{ name: t.stay, type: "homestay", location: t.destination, nights: 2, note: "" }],
+    vehicles: [{ type: "tempoTraveller", leg: "Return", model: "Urbania", seats: 17, ac: true, features: [] }],
+    transport: "", diets: ["veg", "nonVeg"], foodNote: "",
+    pickups: t.pickups, drops: [t.pickups[0]],
+    reportingNote: "", returnNote: "", goodies: [], rules: ["No alcohol in the vehicle"], luggageNote: "", bookingCutoffDays: 2,
+    bestSeason: "", altitude: "", difficulty: "light", gender: "open", ageMin: 18, ageMax: null, groupMin: 4, groupMax: 14,
+    departures: [
+      { id: `${hostTripId}-d1`, start: at(t.inDays, 21), end: at(t.inDays + 2, 6), seatsTotal: 14, priceDelta: 0, longWeekend: null },
+      { id: `${hostTripId}-d2`, start: at(t.inDays + 21, 21), end: at(t.inDays + 23, 6), seatsTotal: 14, priceDelta: 500, longWeekend: null },
+    ],
+    departureHour: 21, departureMinute: 0,
+    rooms: [
+      { id: "quad", label: "Quad sharing", occupancy: 4, price: t.price, beds: 12 },
+      { id: "double", label: "Double sharing", occupancy: 2, price: t.price + 2000, beds: 4 },
+    ],
+    roomPolicy: "guaranteed", roomNote: "", deposit: 2000, compareAt: null,
+    addOns: [], inclusions: ["Transport", "Stays", "Meals"], exclusions: ["Tips"], refund: "standard",
+    facts: [{ icon: "thermostat", title: "Weather", text: "Cool mornings" }], faqs: [],
+    packing: { Essentials: ["ID", "Jacket", "Water bottle"] },
+    captainName: "Ravi K", captainRole: "Trip captain", captainBio: "Ravi has led forty weekend trips across South India since 2018.",
+    languages: ["English", "Hindi"], certifications: [], seed: t.seed,
+  };
+}
+
+const TRIPS: Json[] = [
+  { key: "coorg", title: "Coorg Coffee Trails", tagline: "Misty estates and a waterfall morning", destination: "Coorg", startCity: "Bengaluru", stay: "Misty Woods Homestay", highlights: ["Coffee estate walk", "Abbey Falls", "Bonfire night"], price: 8_000, inDays: 9, seed: 3,
+    pickups: [{ id: "p1", name: "Majestic", landmark: "Gate 2", time: "9:30 PM" }, { id: "p2", name: "Silk Board", landmark: "Bus stop", time: "10:00 PM" }] },
+  { key: "hampi", title: "Hampi Ruins Weekend", tagline: "Boulders, temples and a coracle ride", destination: "Hampi", startCity: "Hyderabad", stay: "Boulder Rock Stay", highlights: ["Vittala temple at sunrise", "Coracle on the Tungabhadra", "Matanga hill sunset"], price: 7_500, inDays: 16, seed: 8,
+    pickups: [{ id: "p1", name: "Ameerpet", landmark: "Metro pillar 1105", time: "8:30 PM" }, { id: "p2", name: "Mehdipatnam", landmark: "Bus depot", time: "9:00 PM" }] },
+];
+
+/** Two live trips (one from Bengaluru, one from Hyderabad), so trips can be booked locally. */
+async function ensureTrips(org: Org, ops: Session) {
+  for (const t of TRIPS) {
+    const hostTripId = `${RUN}-trip-${t.key}`;
+    const existing = await get("tripDrafts", hostTripId);
+    if (existing?.status === "live") {
+      count("trips live", "skipped");
+      continue;
+    }
+    if (!existing || existing.status === "draft" || existing.status === "changes-requested") {
+      await call("saveTripDraft", org.owner, { requestId: `${RUN}-tripsave-${t.key}`, orgId: org.orgId, hostTripId, draft: tripDraft(hostTripId, t) });
+      await call("submitTrip", org.owner, { agreementVersion: "ORG-EVENT-1.0", requestId: `${RUN}-tripsub-${t.key}`, orgId: org.orgId, hostTripId });
+    }
+    const d = await get("tripDrafts", hostTripId);
+    await call("reviewTrip", ops, { requestId: `${RUN}-tripok-${t.key}`, hostTripId, expectedVersion: d!.version, outcome: "approved", note: "Seed: looks good." });
+    count("trips live", "done");
+    log(`trip live: ${t.title} from ${t.startCity}`);
+  }
+}
+
 // --------------------------------------------------------- service cities
 
 /**
@@ -758,6 +822,8 @@ async function main() {
   await maybeReviews(live, customers);
   log("7/8 settlement");
   await ensureSettlement(orgs[0]!, admin);
+  log("7b/8 trips");
+  await ensureTrips(orgs.find((o) => o.name === "Trailblazers Treks") ?? orgs[0]!, ops);
   // Last, so the seeded Pune organizer's events above still go through review.
   log("8/8 service cities");
   await ensureServiceCities(admin);

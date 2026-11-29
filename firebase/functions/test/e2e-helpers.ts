@@ -176,7 +176,8 @@ export const net = (entries: Entry[], account: string) =>
 
 export async function completeProfile(p: Person, o: { birthDate?: string; gender?: string; name?: string } = {}) {
   return call(identity.updateMyProfile, {
-    displayName: o.name ?? `P ${p.uid.slice(-6)}`,
+    // Letters only: six digits in a row would read as a phone number.
+    displayName: o.name ?? `P ${p.uid.slice(-6).replace(/\d/g, (d) => "abcdefghij"[Number(d)]!)}`,
     birthDate: o.birthDate ?? "1994-06-15",
     gender: o.gender ?? "woman",
   }, p.ctx);

@@ -5,6 +5,7 @@
 
 import { docId, obj, oneOf, optStr, requestId, str, strList } from "../platform/callable";
 import { DomainError } from "../platform/errors";
+import { contactProblem } from "../platform/contactText";
 import { normalizeCode, normalizeIndianPhone } from "../platform/security";
 import { ORG_WIDE, parsePermissions, parseScope, type EventScope, type Permission } from "../access/permissions";
 
@@ -26,13 +27,12 @@ export function parseUpdateProfile(value: unknown): UpdateProfileCommand {
   if (!m || !d || d.toISOString().slice(0, 10) !== birthDate) {
     throw new DomainError("INVALID_INPUT", "Enter your date of birth as YYYY-MM-DD.");
   }
-  return {
-    // Same bounds as the publicProfiles rule so later client edits stay valid.
-    displayName: str(data.displayName, "Display name", 2, 30),
-    bio: optStr(data.bio, "Bio", 160),
-    birthDate,
-    gender: oneOf(data.gender, "gender", GENDERS),
-  };
+  // Same bounds as the publicProfiles rule so later client edits stay valid.
+  const displayName = str(data.displayName, "Display name", 2, 30);
+  const bio = optStr(data.bio, "Bio", 160);
+  const problem = contactProblem(displayName, "your name") ?? (bio ? contactProblem(bio, "your bio") : null);
+  if (problem) throw new DomainError("INVALID_INPUT", problem);
+  return { displayName, bio, birthDate, gender: oneOf(data.gender, "gender", GENDERS) };
 }
 
 /** Whole years between [birthDate] and [today] (both UTC calendar dates). */

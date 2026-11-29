@@ -7,7 +7,8 @@ import type { Membership } from "../access/permissions";
 import { iso, type PhoneActor } from "./common";
 import { ageOn, type UpdateProfileCommand } from "./model";
 
-export const MIN_AGE = 13;
+/** PULSE is for adults (Terms, Privacy Policy; DPDP Act treats under-18s as children). */
+export const MIN_AGE = 18;
 
 /**
  * Upserts the three identity documents. `publicProfiles` gets ONLY the fields
@@ -32,6 +33,13 @@ export async function updateMyProfile(command: UpdateProfileCommand, actor: Phon
   const safetyRef = firestore.collection(COLLECTIONS.customerSafety).doc(actor.uid);
   await firestore.runTransaction(async (tx) => {
     const userSnap = await tx.get(userRef);
+    // The date of birth is set once: age rules on events read it, so changing it
+    // later goes through support (who can check an ID), not the app.
+    const safetySnap = await tx.get(safetyRef);
+    const stored = safetySnap.data()?.birthDate;
+    if (typeof stored === "string" && stored !== command.birthDate) {
+      throw new DomainError("NOT_PERMITTED", "Your date of birth can't be changed in the app. Contact support to correct it.");
+    }
     const now = serverNow();
     tx.set(
       userRef,

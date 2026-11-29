@@ -16,6 +16,7 @@
  */
 
 import { FieldValue } from "firebase-admin/firestore";
+import { contactProblem } from "../platform/contactText";
 import { docId, int, obj, oneOf, requestId } from "../platform/callable";
 import { DomainError, precondition } from "../platform/errors";
 import { COLLECTIONS, db, Timestamp } from "../platform/firestore";
@@ -188,6 +189,8 @@ export async function messageEventAttendeesCommand(uid: string, data: unknown) {
   const eventId = docId(d.eventId, "eventId");
   const text = typeof d.text === "string" ? d.text.trim() : "";
   if (text.length < 5 || text.length > 1000) throw new DomainError("INVALID_INPUT", "Write a message of 5 to 1,000 characters.");
+  const problem = contactProblem(text, "messages to attendees");
+  if (problem) throw new DomainError("INVALID_INPUT", problem);
   return runCommand("catalog.event-message", uid, rid, async (tx, now) => {
     const m = await requirePermission(uid, orgId, "events.operate", { tx, eventId });
     const evSnap = await tx.get(db().collection(COLLECTIONS.events).doc(eventId));

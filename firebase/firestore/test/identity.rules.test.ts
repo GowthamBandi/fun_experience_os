@@ -154,6 +154,11 @@ describe("publicProfiles", () => {
     await assertFails(write(u.cust, { displayName: "Asha", bio: "b".repeat(161) }));
     await assertFails(setDoc(doc(phoneUser(u.cust), `publicProfiles/${u.cust}`), { displayName: "Asha", updatedAt: new Date(0) }));
     await assertFails(write(u.other, { displayName: "Hijack" }, u.cust));
+    for (const displayName of ["Ravi 98765 43210", "win at spam.com", "go www.x", "pay ravi@ybl", "t.me/ravi"]) {
+      await assertFails(write(u.cust, { displayName }));
+    }
+    await assertFails(write(u.cust, { displayName: "Asha", bio: "WhatsApp 9876543210" }));
+    await assertSucceeds(write(u.cust, { displayName: "Dr. Asha K", bio: "St. Mary's, 2 kids, 10.30 am runs" }));
     await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), `publicProfiles/${u.cust}`)));
   });
 });
