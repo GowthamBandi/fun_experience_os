@@ -399,11 +399,67 @@ async function ensureAgreement(org: Org, admin: Session, ops: Session) {
   log(`commercial terms approved for ${org.name} (proposed by ops, approved by admin)`);
 }
 
+/** CRC-32 for PNG chunks. */
+function crc32(buf: Buffer): number {
+  let c = ~0;
+  for (const b of buf) {
+    c ^= b;
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return ~c >>> 0;
+}
+
+/** A 960x600 two-colour diagonal gradient PNG, hue picked from `seed`. */
+function coverPng(seed: number): Buffer {
+  const { deflateSync } = require("node:zlib");
+  const W = 960, H = 600;
+  const hue = (seed * 47) % 360;
+  const rgb = (h: number, l: number): number[] => {
+    const a = 0.55 * Math.min(l, 1 - l);
+    const f = (n: number) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+    return [f(0), f(8), f(4)];
+  };
+  const c1 = rgb(hue, 0.55), c2 = rgb((hue + 50) % 360, 0.3);
+  const raw = Buffer.alloc((W * 3 + 1) * H);
+  for (let y = 0; y < H; y++) {
+    const row = y * (W * 3 + 1);
+    for (let x = 0; x < W; x++) {
+      const t = (x / W + y / H) / 2;
+      for (let i = 0; i < 3; i++) raw[row + 1 + x * 3 + i] = Math.round(c1[i]! * (1 - t) + c2[i]! * t);
+    }
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+/**
+ * submitExperience needs at least one organizer photo (owner rule, 24 Nov 2026):
+ * upload a generated cover to orgMedia/{orgId}/ in the Storage emulator and
+ * return its path + emulator download URL.
+ */
+async function seedCoverPhoto(orgId: string, key: string, seed: number): Promise<{ mediaPaths: string[]; mediaUrls: string[] }> {
+  const path = `orgMedia/${orgId}/seed-${key}.png`;
+  const bucket = getStorage().bucket();
+  const file = bucket.file(path);
+  const token = `seed-${orgId}-${key}`;
+  await file.save(coverPng(seed), { contentType: "image/png", metadata: { metadata: { firebaseStorageDownloadTokens: token } } });
+  const url = `http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST}/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
+  return { mediaPaths: [path], mediaUrls: [url] };
+}
+
 async function ensureExperiences(org: Org, admin: Session): Promise<Record<string, string>> {
   const ids: Record<string, string> = {};
   for (const x of EXPERIENCES[org.phone] ?? []) {
     const { key, ...content } = x;
-    const saved = await call("saveExperience", org.owner, { requestId: `${RUN}-exp-${org.orgId}-${key}`, orgId: org.orgId, ...content });
+    const media = await seedCoverPhoto(org.orgId, key as string, ((x.coverStyle as Json | undefined)?.seed as number | undefined) ?? 1);
+    const saved = await call("saveExperience", org.owner, { requestId: `${RUN}-exp-${org.orgId}-${key}`, orgId: org.orgId, ...content, ...media });
     const experienceId = saved.experienceId as string;
     ids[key] = experienceId;
     let doc = await get("experiences", experienceId);

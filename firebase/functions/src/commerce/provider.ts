@@ -280,9 +280,10 @@ export class EmulatorProvider implements PaymentProvider {
   }
 
   /** A checkout succeeded: payment [paymentId] of [orderId] is captured for the order's amount. */
-  recordCheckout(orderId: string, paymentId: string): void {
+  recordCheckout(orderId: string, paymentId: string, fallback?: { amountMinor: number; currency: string }): void {
     if (this.payments.has(paymentId)) return;
-    const o = this.orderAmounts.get(orderId);
+    // The order may have been created in another emulator worker: use the amount the server expects.
+    const o = this.orderAmounts.get(orderId) ?? fallback;
     this.payments.set(paymentId, {
       providerPaymentId: paymentId, status: "captured", orderId, amountMinor: o?.amountMinor ?? 0, currency: o?.currency ?? "INR",
     });

@@ -23,7 +23,7 @@ import {
 import { isLiveBooking, type BookingDoc, type EventDoc } from "../bookings/reserveSeat";
 import { C, CURRENCY, bookingLockId } from "./config";
 import { captureLines, commissionFor, postLedger } from "./ledger";
-import { getPaymentProvider, verifyPaymentSignature } from "./provider";
+import { emulatorProvider, getPaymentProvider, providerIsEmulated, verifyPaymentSignature } from "./provider";
 import { logWarn } from "../platform/log";
 import { approveRefundInTx, executeRefund, newRefundDoc } from "./refundCore";
 import { assertOwner, claimAllows, getBooking, getPayment, paymentRef, providerPaymentRef, raiseRiskAlert, refundRef, writeClaim } from "./shared";
@@ -237,6 +237,12 @@ export async function requireProviderCapture(
   expected: { providerOrderId: string | null; amountMinor: number; currency: string; orgId: string },
   who: { kind: "payment" | "tripPayment"; id: string; uid: string }
 ): Promise<void> {
+  // Local emulator only: there is no real checkout, so the verified, signed
+  // confirmation (from the app's emulator checkout or the seed) IS the
+  // checkout. Record it like Razorpay would; a record a test already set wins.
+  if (providerIsEmulated() && expected.providerOrderId) {
+    emulatorProvider().recordCheckout(expected.providerOrderId, providerPaymentId, expected);
+  }
   const remote = await getPaymentProvider().fetchPayment(providerPaymentId);
   const matches =
     !!remote && remote.orderId === expected.providerOrderId && remote.amountMinor === expected.amountMinor && remote.currency === expected.currency;
