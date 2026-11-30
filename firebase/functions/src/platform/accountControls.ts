@@ -1,6 +1,6 @@
 /**
  * Account controls from the console (docs/NOTIFICATION_CENTER_CONTRACT.md §3 / §5):
- * pause, block or re-activate a PULSE person, and find people.
+ * pause, block or re-activate a Chozo person, and find people.
  *
  *  - setAccountStatus (accounts.moderate): writes accountStatus/{uid} (the
  *    person reads it), accountStatusPrivate/{uid} (reason + history, admins),
@@ -64,19 +64,19 @@ function inboxFor(status: AccountStatusValue, previous: AccountStatusValue, inpu
   if (status === "paused") {
     const until = input.until ? ` until ${istUntilLabel(input.until)}` : "";
     return {
-      title: "Your PULSE account is paused",
+      title: "Your Chozo account is paused",
       body: `You can look around, but you can't book right now${until}.${input.messageToUser ? ` ${input.messageToUser}` : ""} Contact support if you have questions.`.slice(0, 900),
     };
   }
   if (status === "active" && previous !== "active") {
-    return { title: "Your PULSE account is active again", body: input.messageToUser ?? "You can book, review and follow organizers again." };
+    return { title: "Your Chozo account is active again", body: input.messageToUser ?? "You can book, review and follow organizers again." };
   }
   return null;
 }
 
 /**
  * Applies the Auth side of a status: the `acct` claim, and disabled + revoked
- * sessions for a block. Re-enables only accounts PULSE itself blocked.
+ * sessions for a block. Re-enables only accounts Chozo itself blocked.
  * Returns false when Auth couldn't be updated (the status doc still applies).
  */
 export async function syncAuthForStatus(uid: string, status: AccountStatusValue): Promise<boolean> {
@@ -127,7 +127,7 @@ export async function releaseHoldsOf(uid: string, actorUid: string): Promise<{ e
   return { events, trips };
 }
 
-/** setAccountStatus: pause / block / re-activate one PULSE person. */
+/** setAccountStatus: pause / block / re-activate one Chozo person. */
 export async function setAccountStatusCommand(admin: VerifiedActor, data: unknown) {
   const input = parseSetAccountStatus(data, serverNow().toMillis());
   if (input.uid === admin.uid) throw new DomainError("INVALID_INPUT", "You can't change your own account status.");
@@ -197,7 +197,7 @@ export async function expireStatuses(limit = 500): Promise<{ due: number; reacti
         reason, source: "scheduler",
       });
       notify(tx, {
-        recipientUid: doc.id, kind: "account-status", title: "Your PULSE account is active again",
+        recipientUid: doc.id, kind: "account-status", title: "Your Chozo account is active again",
         body: "You can book, review and follow organizers again.", dedupeKey: `v${version}`, link: { type: "account", id: doc.id },
       });
       return stored;
@@ -290,7 +290,7 @@ export async function searchAccountsQuery(data: unknown): Promise<{ accounts: Ac
   const accounts: AccountRow[] = [];
   list.forEach((uid, i) => {
     const u = users[i]!;
-    if (u.get("scope") === "platform") return; // console operators aren't PULSE accounts
+    if (u.get("scope") === "platform") return; // console operators aren't Chozo accounts
     if (!u.exists && !profiles[i]!.exists) return;
     const s = effectiveAccountStatus(statuses[i]!.data(), nowMs);
     const orgs = (orgsOf.get(uid) ?? []).map((orgId) => ({ orgId, name: orgNames.get(orgId) ?? orgId }));

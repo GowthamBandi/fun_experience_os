@@ -41,7 +41,7 @@ async function person(o: { name?: string; phone?: string; org?: string; platform
 }
 
 const base = (over: Record<string, unknown> = {}) => ({
-  requestId: rid(), title: "Welcome to PULSE", body: "Find something fun this weekend.", format: "modal", tone: "promo",
+  requestId: rid(), title: "Welcome to Chozo", body: "Find something fun this weekend.", format: "modal", tone: "promo",
   primaryCta: { label: "Explore" }, dismissible: true, requireAck: false, frequency: "once", priority: 50,
   audience: { type: "all" }, startsAt: null, endsAt: null, sendPush: false, ...over,
 });
@@ -94,7 +94,7 @@ describe("saveAnnouncement", () => {
     expect(r.status).toBe("draft");
     const a = await ann(r.id);
     expect(a).toMatchObject({
-      status: "draft", title: "Welcome to PULSE", format: "modal", tone: "promo", primaryCta: { label: "Explore" }, secondaryCta: { label: "Later" },
+      status: "draft", title: "Welcome to Chozo", format: "modal", tone: "promo", primaryCta: { label: "Explore" }, secondaryCta: { label: "Later" },
       stats: { targeted: 0, shown: 0, clicked: 0, dismissed: 0, acked: 0, viewers: 0 }, createdBy: "admin-nc-0001", startsAt: null, endsAt: null,
     });
     const audits = await db().collection("auditEvents").where("resourceId", "==", r.id).get();
@@ -128,11 +128,11 @@ describe("saveAnnouncement", () => {
 
   test("live announcements change only text, buttons, image and dates (audited before/after); ended/archived can't be edited", async () => {
     const id = await live();
-    const r = await call(saveAnnouncement, base({ id, title: "Welcome to PULSE!", body: "New body" }), ADMIN);
+    const r = await call(saveAnnouncement, base({ id, title: "Welcome to Chozo!", body: "New body" }), ADMIN);
     expect(r.status).toBe("live");
     const edit = (await db().collection("auditEvents").where("action", "==", "announcement.edited").get()).docs[0]!.data();
-    expect(edit.before).toMatchObject({ status: "live", title: "Welcome to PULSE", body: "Find something fun this weekend." });
-    expect(edit.after).toMatchObject({ status: "live", title: "Welcome to PULSE!", body: "New body" });
+    expect(edit.before).toMatchObject({ status: "live", title: "Welcome to Chozo", body: "Find something fun this weekend." });
+    expect(edit.after).toMatchObject({ status: "live", title: "Welcome to Chozo!", body: "New body" });
     expect(await callCode(saveAnnouncement, base({ id, format: "banner" }), ADMIN)).toBe("PRECONDITION");
     expect(await callCode(saveAnnouncement, base({ id, audience: { type: "customers" } }), ADMIN)).toBe("PRECONDITION");
     await act(id, "end");

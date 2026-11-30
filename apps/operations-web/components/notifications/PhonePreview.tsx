@@ -17,7 +17,7 @@ function ToneIcon({ tone, size = 18 }: { tone: ToneMeta; size?: number }) {
   );
 }
 
-/** A non-interactive look-alike of the PULSE app with the announcement drawn on top. */
+/** A non-interactive look-alike of the Chozo app with the announcement drawn on top. */
 export function PhonePreview({ model, label = "Live preview on a phone" }: { model: PreviewModel; label?: string }) {
   return (
     <PhoneFrame label={label}>
@@ -259,7 +259,7 @@ function InboxScreen({ model }: { model: PreviewModel }) {
                 {model.primary} →
               </p>
             ) : null}
-            <p className="mt-1 text-[10.5px] text-text-3">Just now · PULSE</p>
+            <p className="mt-1 text-[10.5px] text-text-3">Just now · Chozo</p>
           </div>
         </div>
         {["Booking confirmed", "Your event starts in 2 hours"].map((t) => (

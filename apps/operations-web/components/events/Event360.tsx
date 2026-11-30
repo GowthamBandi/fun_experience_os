@@ -235,7 +235,7 @@ function View({ eventId, onRetry }: { eventId: string; onRetry: () => void }) {
           <div role="status" className="relative mt-5 flex items-start gap-2.5 rounded-control border border-[rgba(255,97,120,0.3)] bg-[rgba(255,97,120,0.08)] px-4 py-3 text-[13px] leading-5 text-[#FFC2CC]">
             <XCircle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-err" />
             <span>
-              <b className="font-semibold text-text">Cancelled{d.cancelledByRole === "admin" ? " by PULSE" : d.cancelledByRole === "organizer" ? " by the organizer" : ""}</b>
+              <b className="font-semibold text-text">Cancelled{d.cancelledByRole === "admin" ? " by Chozo" : d.cancelledByRole === "organizer" ? " by the organizer" : ""}</b>
               {toDate(d.cancelledAt) ? ` on ${formatDateTime(d.cancelledAt)}` : ""}. Tickets are void and confirmed bookings refunded in full.
               {str(d.cancelReason) ? <> Reason: “{str(d.cancelReason)}”</> : null}
             </span>
@@ -276,7 +276,7 @@ function View({ eventId, onRetry }: { eventId: string; onRetry: () => void }) {
           {tickets.value ? <ProgressBar value={tickets.value.checkedIn} max={tickets.value.admissible} ariaLabel={`Checked in: ${checkPct ?? 0}%`} className="mt-3" /> : null}
         </Stat>
         <Stat label="Revenue" value={inrMinor(gross.value)} hint="Captured payments" loading={gross.loading} error={gross.error} onRetry={gross.retry} />
-        <Stat label="Commission" value={inrMinor(commission.value)} hint="PULSE share, net of refunds" loading={commission.loading} error={commission.error} onRetry={commission.retry} />
+        <Stat label="Commission" value={inrMinor(commission.value)} hint="Chozo share, net of refunds" loading={commission.loading} error={commission.error} onRetry={commission.retry} />
         <Stat label="Refunds" value={inrMinor(refunds.value)} hint="Refunded to customers" loading={refunds.loading} error={refunds.error} onRetry={refunds.retry} />
       </section>
 

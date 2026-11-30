@@ -231,7 +231,7 @@ export async function saveExperienceCommand(uid: string, data: unknown) {
     const orgSnap = await tx.get(organizerRef(orgId));
     if (!orgSnap.exists) throw notFoundHere("organizer");
     if (orgSnap.data()!.status === "blocked") {
-      throw precondition("This organizer is blocked and can't change listings.", "Contact PULSE support.");
+      throw precondition("This organizer is blocked and can't change listings.", "Contact Chozo support.");
     }
     const orgName = organizerName(orgSnap.data());
 
@@ -326,7 +326,7 @@ export async function submitExperienceCommand(uid: string, data: unknown) {
     if (!EDITABLE.has(cur.status)) {
       throw precondition("Only draft experiences can be sent for review.", undefined, { status: cur.status });
     }
-    // The cover is the organizer's own photo, never a PULSE stock cover (owner rule, 24 Nov 2026).
+    // The cover is the organizer's own photo, never a Chozo stock cover (owner rule, 24 Nov 2026).
     if (!Array.isArray(cur.mediaUrls) || cur.mediaUrls.length === 0) {
       throw precondition(
         "Add at least one photo of your own before sending this for review.",
@@ -335,7 +335,7 @@ export async function submitExperienceCommand(uid: string, data: unknown) {
     }
     const orgSnap = await tx.get(organizerRef(orgId));
     if (!orgSnap.exists || orgSnap.data()!.status !== "active") {
-      throw precondition("Your organizer account must be active to submit experiences.", "Contact PULSE support.");
+      throw precondition("Your organizer account must be active to submit experiences.", "Contact Chozo support.");
     }
     const cancellation = storedCancellation(cur);
     const risk = experienceRisk(cur as unknown as ExperienceContent);
@@ -381,7 +381,7 @@ export async function submitExperienceCommand(uid: string, data: unknown) {
 // ------------------------------------------------------ deleteExperienceDraft
 
 /**
- * Deletes a draft that PULSE never saw: status `draft`, never submitted (no
+ * Deletes a draft that Chozo never saw: status `draft`, never submitted (no
  * governance case), not a revision of an approved experience and with no
  * event. Anything that went to review stays for the record.
  */
@@ -398,13 +398,13 @@ export async function deleteExperienceDraftCommand(uid: string, data: unknown) {
     if (!snap.exists || snap.data()!.orgId !== orgId) throw notFoundHere("experience");
     const cur = snap.data()!;
     if (cur.status !== "draft" || cur.governanceCaseId || cur.submittedAt) {
-      throw precondition("Only drafts that were never sent for review can be deleted.", "Contact PULSE support to remove it.", { status: cur.status });
+      throw precondition("Only drafts that were never sent for review can be deleted.", "Contact Chozo support to remove it.", { status: cur.status });
     }
     if (cur.previousVersionId) {
       throw precondition("This is a change to an approved experience.", "Discard the changes instead.");
     }
     const events = await tx.get(db().collection(COLLECTIONS.events).where("experienceId", "==", experienceId).limit(1));
-    if (!events.empty) throw precondition("This experience already has an event.", "Contact PULSE support to remove it.");
+    if (!events.empty) throw precondition("This experience already has an event.", "Contact Chozo support to remove it.");
     tx.delete(ref);
     writeAudit(tx, {
       action: "catalog.experience-draft-deleted",

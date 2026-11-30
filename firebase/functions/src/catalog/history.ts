@@ -75,7 +75,7 @@ export async function getOrganizerHistoryQuery(data: unknown) {
     g.count++;
     g.sum += rating;
     if (g.latest.length < HISTORY_REVIEWS_PER_ITEM) {
-      g.latest.push({ authorName: text(r.authorName) || "PULSE member", rating, comment: text(r.comment), createdAt: isoOf(r.createdAt) });
+      g.latest.push({ authorName: text(r.authorName) || "Chozo member", rating, comment: text(r.comment), createdAt: isoOf(r.createdAt) });
     }
     byItem.set(key, g);
   }

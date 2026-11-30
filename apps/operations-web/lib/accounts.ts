@@ -1,5 +1,5 @@
 /**
- * Account controls (pause / block / re-activate a PULSE person) — pure logic,
+ * Account controls (pause / block / re-activate a Chozo person) — pure logic,
  * unit-tested in tests/unit/notifications.test.ts.
  *
  * Server: setAccountStatus (capability accounts.moderate), docs/NOTIFICATION_CENTER_CONTRACT.md §3 + §5.

@@ -28,7 +28,7 @@ const TITLE_MAX = 40;
 
 const FILTER_EMPTY: Record<ReviewFilter, { emoji: string; title: string; body: string }> = {
   all: { emoji: "💬", title: "No reviews yet", body: "Reviews appear after attendees who checked in rate an event (or boarded travellers rate a trip) that has ended." },
-  published: { emoji: "💬", title: "Nothing published", body: "No review is visible on PULSE right now." },
+  published: { emoji: "💬", title: "Nothing published", body: "No review is visible on Chozo right now." },
   hidden: { emoji: "🙈", title: "Nothing hidden", body: "All clear: no review has been hidden." },
 };
 

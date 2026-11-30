@@ -253,7 +253,7 @@ function Composer({ id, initial }: { id: string | null; initial: Record<string, 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         <fieldset disabled={frozen} className="flex min-w-0 flex-col gap-5">
           <legend className="sr-only">Announcement</legend>
-          <FormSection title="Format & tone" description="How it appears when someone opens PULSE.">
+          <FormSection title="Format & tone" description="How it appears when someone opens Chozo.">
             <fieldset disabled={liveLocked}>
               <legend className="mb-2 text-[12px] font-semibold text-text-3">Format</legend>
               <FormatPicker value={form.format} onChange={(format) => set({ format })} disabled={liveLocked} />
@@ -277,7 +277,7 @@ function Composer({ id, initial }: { id: string | null; initial: Record<string, 
 
           <FormSection title="Content">
             <Field label="Title" count={form.title.trim().length} max={LIMITS.announcementTitle[1]} error={err("title")}>
-              {({ id: fid, describedBy, invalid }) => <TextInput id={fid} aria-describedby={describedBy} invalid={invalid} value={form.title} onChange={(e) => set({ title: e.target.value })} placeholder="Welcome to PULSE" />}
+              {({ id: fid, describedBy, invalid }) => <TextInput id={fid} aria-describedby={describedBy} invalid={invalid} value={form.title} onChange={(e) => set({ title: e.target.value })} placeholder="Welcome to Chozo" />}
             </Field>
             <Field label="Message" count={form.body.trim().length} max={LIMITS.announcementBody[1]} error={err("body")} hint="Plain text; line breaks are kept.">
               {({ id: fid, describedBy, invalid }) => <TextArea id={fid} aria-describedby={describedBy} invalid={invalid} rows={4} value={form.body} onChange={(e) => set({ body: e.target.value })} placeholder="What should people know?" />}
@@ -356,7 +356,7 @@ function Composer({ id, initial }: { id: string | null; initial: Record<string, 
               onChange={(sendPush) => set({ sendPush })}
               disabled={liveLocked}
               label="Also send a push"
-              description="When it goes live, PULSE also pushes the title and message to the same audience. Everyone / Customers / Cities pushes count toward the 3 a day."
+              description="When it goes live, Chozo also pushes the title and message to the same audience. Everyone / Customers / Cities pushes count toward the 3 a day."
             />
             {err("sendPush") ? (
               <p role="alert" className="text-[12px] text-err">

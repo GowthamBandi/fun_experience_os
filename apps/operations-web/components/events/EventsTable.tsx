@@ -25,7 +25,7 @@ const TAB_EMPTY: Record<EventTab, { emoji: string; title: string; body: string }
   live: { emoji: "🌙", title: "Nothing live right now", body: "Events running now, or moved to the live phase by their organizer, show up here." },
   past: { emoji: "📼", title: "No past events yet", body: "Completed events, and published ones whose end time has gone by, land here." },
   drafts: { emoji: "✏️", title: "No drafts or reviews", body: "Events still being written, waiting for review or approved but not yet published." },
-  cancelled: { emoji: "🧯", title: "Nothing cancelled", body: "Cancelled events, by their organizer or by PULSE, show up here." },
+  cancelled: { emoji: "🧯", title: "Nothing cancelled", body: "Cancelled events, by their organizer or by Chozo, show up here." },
 };
 
 const categoryLabel = (c: string) => (artFor(c).label === "Experience" ? c : artFor(c).label);
@@ -163,7 +163,7 @@ function View() {
             ) : null}
           </>
         }
-        subtitle="Every event on PULSE, from drafts to sold-out nights. Open one for its bookings, check-ins, money and audit trail."
+        subtitle="Every event on Chozo, from drafts to sold-out nights. Open one for its bookings, check-ins, money and audit trail."
       />
 
       {bookingId && !bookingEvent ? (

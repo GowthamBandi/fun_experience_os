@@ -74,7 +74,7 @@ export interface ReserveSeatCommand {
   /** Resolved server-side from the verified auth token. Never client-supplied. */
   actor: { uid: string; roleId: string };
   /**
-   * Customer path (PULSE app): the booking belongs to this uid, and the
+   * Customer path (Chozo app): the booking belongs to this uid, and the
    * eligibility, organizer, start-time and one-live-booking checks apply.
    */
   customerUid?: string;
@@ -323,7 +323,7 @@ export async function reserveSeat(cmd: ReserveSeatCommand): Promise<ReserveSeatR
           throw new DomainError("NOT_ELIGIBLE", verdict.message, {
             nextStep:
               verdict.reason === "profile"
-                ? "Complete your profile (birth date and gender) in the PULSE app."
+                ? "Complete your profile (birth date and gender) in the Chozo app."
                 : "Browse other experiences that fit you.",
             detail: { reason: verdict.reason },
           });

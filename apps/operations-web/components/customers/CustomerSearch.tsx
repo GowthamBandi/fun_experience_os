@@ -83,7 +83,7 @@ export function CustomerSearch() {
             ) : null}
           </>
         }
-        subtitle="Find anyone on PULSE by name, phone, customer ID or booking reference, then open their 360: bookings, money, reviews, holds and account controls."
+        subtitle="Find anyone on Chozo by name, phone, customer ID or booking reference, then open their 360: bookings, money, reviews, holds and account controls."
       />
 
       <Card as="section" aria-label="Find a customer" className="overflow-hidden p-5 sm:p-6">
@@ -174,7 +174,7 @@ export function CustomerSearch() {
                 title="No one matches"
                 body={
                   lookup.kind === "phone"
-                    ? "No PULSE account uses that number. Check the digits; customers sign in with the number they verified."
+                    ? "No Chozo account uses that number. Check the digits; customers sign in with the number they verified."
                     : lookup.kind === "reference"
                       ? "No booking has that reference, or it isn't linked to a customer account."
                       : "No account has that ID."
@@ -231,7 +231,7 @@ function NameSearch({ q }: { q: string }) {
   return (
     <ul className="flex flex-col gap-3" aria-label="People matching the name">
       {state.rows.map((a) => {
-        const name = a.displayName ?? "PULSE member";
+        const name = a.displayName ?? "Chozo member";
         return (
           <li key={a.uid}>
             <Link
@@ -350,7 +350,7 @@ function NewestCustomers() {
         </Card>
       ) : rows.length === 0 ? (
         <Card>
-          <Empty emoji="🌱" title="No customers yet" body="People who sign up in the PULSE app and finish their profile appear here, newest first." />
+          <Empty emoji="🌱" title="No customers yet" body="People who sign up in the Chozo app and finish their profile appear here, newest first." />
         </Card>
       ) : (
         <>
@@ -385,7 +385,7 @@ function NewestCustomers() {
               Operators took up part of the newest {NEWEST_READ} accounts, so fewer than {NEWEST} customers show. Search by phone or ID to find anyone else.
             </p>
           ) : null}
-          {names.error ? <p className="text-[12px] text-warn">Names couldn&apos;t load, so everyone shows as “PULSE member”. {names.error}</p> : null}
+          {names.error ? <p className="text-[12px] text-warn">Names couldn&apos;t load, so everyone shows as “Chozo member”. {names.error}</p> : null}
         </>
       )}
     </section>

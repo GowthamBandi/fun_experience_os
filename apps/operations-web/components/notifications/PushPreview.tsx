@@ -7,7 +7,7 @@ import { isHttpsUrl, linkTypeLabel, type NotificationForm } from "@/lib/notifica
 export function PushPreview({ form }: { form: NotificationForm }) {
   const image = form.imageUrl.trim() && isHttpsUrl(form.imageUrl, { allowEmulator: true }) ? form.imageUrl.trim() : null;
   const rich = form.style === "rich" && image;
-  const tap = form.target === "link" && form.linkId.trim() ? `Opens ${linkTypeLabel(form.linkType).toLowerCase()} ${form.linkId.trim()}` : form.target === "url" && form.url.trim() ? "Opens the web page" : "Opens PULSE";
+  const tap = form.target === "link" && form.linkId.trim() ? `Opens ${linkTypeLabel(form.linkType).toLowerCase()} ${form.linkId.trim()}` : form.target === "url" && form.url.trim() ? "Opens the web page" : "Opens Chozo";
   return (
     <div className="flex flex-col items-center gap-2">
       <PhoneFrame label="Push preview on a lock screen">
@@ -18,7 +18,7 @@ export function PushPreview({ form }: { form: NotificationForm }) {
             <div className="flex items-start gap-2.5">
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-[linear-gradient(135deg,#8E72FF,#6E4DFF)]">
                 <svg width="20" height="14" viewBox="0 0 34 24">
-                  <polyline points="0,13 9.5,13 13.6,3 18.7,22 23.1,9.6 25.8,13 34,13" fill="none" stroke="#D9FF3F" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M24.79 5.21A9.6 9.6 0 1 0 24.79 18.79" fill="none" stroke="#D9FF3F" strokeWidth="3.4" strokeLinecap="round" /><circle cx="24.79" cy="18.79" r="3.2" fill="#D9FF3F" />
                 </svg>
               </span>
               <div className="min-w-0 flex-1">

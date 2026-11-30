@@ -27,8 +27,8 @@ export async function deleteMyAccount(actor: PhoneActor) {
   const nowMs = serverNow().toMillis();
 
   if (await isUnderLegalHold("user", actor.uid)) {
-    throw new DomainError("PRECONDITION", "Your account can't be deleted right now. Contact PULSE support and we'll explain why.", {
-      nextStep: "Contact PULSE support and we'll explain why.",
+    throw new DomainError("PRECONDITION", "Your account can't be deleted right now. Contact Chozo support and we'll explain why.", {
+      nextStep: "Contact Chozo support and we'll explain why.",
     });
   }
 
@@ -43,8 +43,8 @@ export async function deleteMyAccount(actor: PhoneActor) {
   const trips = { docs: tripSnap.docs.filter(live) };
 
   if (membershipSnap.docs.some((d) => d.data().status === "active")) {
-    throw new DomainError("PRECONDITION", "You still host or work on PULSE. Ask your organizer's owner to remove you, or contact PULSE to close your organizer.", {
-      nextStep: "Ask your organizer's owner to remove you, or contact PULSE to close your organizer, then try again.",
+    throw new DomainError("PRECONDITION", "You still host or work on Chozo. Ask your organizer's owner to remove you, or contact Chozo to close your organizer.", {
+      nextStep: "Ask your organizer's owner to remove you, or contact Chozo to close your organizer, then try again.",
     });
   }
   if (trips.docs.some((d) => (d.data().departureStart?.toMillis?.() ?? 0) > nowMs)) {
@@ -86,7 +86,7 @@ export async function deleteMyAccount(actor: PhoneActor) {
   for (let i = 0; i < writes.length; i += 400) {
     const batch = firestore.batch();
     for (const w of writes.slice(i, i + 400)) {
-      if (w.unlink) batch.update(w.ref, { authorUid: null, authorName: "PULSE member" });
+      if (w.unlink) batch.update(w.ref, { authorUid: null, authorName: "Chozo member" });
       else batch.delete(w.ref);
     }
     if (i + 400 >= writes.length) {

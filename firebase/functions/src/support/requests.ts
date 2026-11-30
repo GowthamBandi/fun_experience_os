@@ -2,7 +2,7 @@
  * Support requests and problem reports (customers and organizers).
  *
  * `supportRequests/{id}` holds one conversation: the opening message, every
- * reply (customer ↔ PULSE operations) and its status. The person who opened
+ * reply (customer ↔ Chozo operations) and its status. The person who opened
  * it reads it (rules); only these commands write it.
  * - submitSupportRequest: opens one. A safety report also raises a risk
  *   alert so it lands in the console's Risk queue.
@@ -82,7 +82,7 @@ export const RESOLVE_WITHIN_DAYS = 30;
 
 export function acknowledgement(ref: string, kind: SupportKind): string {
   return kind === "report"
-    ? `We've received your report (reference ${ref}). PULSE's trust & safety team reviews it and replies within 48 hours; we resolve every complaint within one month. If anyone is in danger, call 112.`
+    ? `We've received your report (reference ${ref}). Chozo's trust & safety team reviews it and replies within 48 hours; we resolve every complaint within one month. If anyone is in danger, call 112.`
     : `We've received your message (reference ${ref}). We reply within 48 hours and resolve every request within one month.`;
 }
 
@@ -285,7 +285,7 @@ export async function respondSupportRequest(
       notify(tx, {
         recipientUid: s.uid,
         kind: "support-reply",
-        title: body ? `PULSE replied: ${s.subject}` : `Resolved: ${s.subject}`,
+        title: body ? `Chozo replied: ${s.subject}` : `Resolved: ${s.subject}`,
         body: body ? body.slice(0, 160) : "We've marked your request as resolved. Reply if you still need help.",
         dedupeKey: `${input.id}-${now.toMillis()}`,
         link: { type: "support-request", id: input.id },

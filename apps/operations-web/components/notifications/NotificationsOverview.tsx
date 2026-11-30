@@ -45,7 +45,7 @@ export function NotificationsOverview() {
             Notification <em className="hl">center</em>
           </>
         }
-        subtitle="Announcements people see when they open PULSE, pushes and inbox messages to anyone you choose, and reusable templates — all audited."
+        subtitle="Announcements people see when they open Chozo, pushes and inbox messages to anyone you choose, and reusable templates — all audited."
       />
 
       <section aria-label="At a glance" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

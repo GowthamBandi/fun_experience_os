@@ -349,13 +349,13 @@ export async function settleCapturedPayment(input: CaptureInput): Promise<Settle
       });
       return { ...base, outcome: "order-mismatch" };
     }
-    /* ---- one Razorpay payment settles one PULSE payment ---- */
+    /* ---- one Razorpay payment settles one Chozo payment ---- */
     if (!claimAllows(claimSnap, "event", payment.id)) {
       raiseRiskAlert(tx, `payment-reused_${input.providerPaymentId}`, {
         kind: "payment-reused",
         severity: "high",
         orgId: payment.orgId,
-        summary: "A provider payment already recorded against another PULSE payment was presented again. Nothing was confirmed.",
+        summary: "A provider payment already recorded against another Chozo payment was presented again. Nothing was confirmed.",
         detail: { paymentId: payment.id, providerPaymentId: input.providerPaymentId, claimedBy: claimSnap.data() ?? null },
       });
       return { ...base, outcome: "payment-reused" };

@@ -2,7 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-/* PULSE admin tokens. Volt is for the single primary action, count badges and highlight words only. */
+/* Chozo admin tokens. Volt is for the single primary action, count badges and highlight words only. */
 :root {
   --ink: #0b0a12;
   --night: #12101c;
@@ -301,7 +301,7 @@ body {
   }
 }
 
-/* Firebase SDK's emulator warning strip (kept visible), restyled to PULSE and kept out of the page's way. */
+/* Firebase SDK's emulator warning strip (kept visible), restyled to Chozo and kept out of the page's way. */
 .firebase-emulator-warning {
   background: rgba(99, 190, 255, 0.1) !important;
   color: #63beff !important;

@@ -270,7 +270,7 @@ describe("new rate limits", () => {
   });
 
   test("limits that legitimate flows depend on are generous (autosave, re-quoting)", () => {
-    // PULSE autosaves a draft ~700 ms after each edit.
+    // Chozo autosaves a draft ~700 ms after each edit.
     expect(LIMITS.catalogSave).toEqual({ limit: 600, windowSeconds: 600 });
     expect(RATE_LIMITS.quote).toEqual({ limit: 120, windowSeconds: 600 });
     expect(RATE_LIMITS).not.toHaveProperty("attendees");
@@ -304,7 +304,7 @@ describe("new rate limits", () => {
       codes.push(await callCode(fn, { requestId: rid(), orgId: "org-nope", eventId: "event-nope", experienceId: "exp-nope" }, ctx));
     }
     expect(codes).not.toContain("RATE_LIMITED");
-    expect(await callCode(catalog.submitEvent, { agreementVersion: "ORG-EVENT-1.0", requestId: rid(), orgId: "org-nope", eventId: "event-nope" }, ctx)).toBe("RATE_LIMITED");
+    expect(await callCode(catalog.submitEvent, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId: "org-nope", eventId: "event-nope" }, ctx)).toBe("RATE_LIMITED");
   });
 
   test("updateMyProfile and push-token registration are limited per uid", async () => {

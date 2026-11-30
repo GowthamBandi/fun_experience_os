@@ -1,6 +1,6 @@
 /**
  * Service cities (platform/serviceCities.ts): the super admin's list of
- * cities PULSE serves, and the server refusing event venues outside it.
+ * cities Chozo serves, and the server refusing event venues outside it.
  * No list yet → every city is allowed.
  */
 import {
@@ -11,7 +11,7 @@ import { saveExperience, saveEvent, submitEvent, publishEvent } from "../src/cat
 import { setServiceCities, parseServiceCities, SERVICE_CITIES_DOC } from "../src/platform/serviceCities";
 
 const owner = phoneCtx(U.owner);
-const AGREEMENT = "ORG-EVENT-1.0";
+const AGREEMENT = "ORG-EVENT-1.1";
 
 const HYD = { name: "Hyderabad", state: "Telangana", active: true, lat: 17.385, lng: 78.4867 };
 const BLR = { name: "Bengaluru", state: "Karnataka", active: true, lat: 12.9716, lng: 77.5946 };
@@ -97,7 +97,7 @@ describe("events need a service city", () => {
   test("submit refuses a city that isn't served or is switched off; a served one (any spelling) passes", async () => {
     await setCities([{ ...HYD, active: false }, BLR]);
     const pune = await call(saveEvent, eventInput(expId, { venue: { name: "Hall", area: "Kothrud", city: "Pune", address: "FC Road, Kothrud" } }), owner);
-    expect(await messageOf(submit(pune.eventId))).toBe("PULSE isn't available in Pune yet. Choose one of the cities PULSE serves.");
+    expect(await messageOf(submit(pune.eventId))).toBe("Chozo isn't available in Pune yet. Choose one of the cities Chozo serves.");
     expect(await codeOf(submit(pune.eventId))).toBe("PRECONDITION");
     expect((await db().doc(`events/${pune.eventId}`).get()).data()!.status).toBe("draft");
 
@@ -108,7 +108,7 @@ describe("events need a service city", () => {
     expect(await codeOf(submit(blr.eventId))).toBe("RESOLVED");
   });
 
-  test("live edit: a published event can't go back for review in a city PULSE doesn't serve; it stays on sale", async () => {
+  test("live edit: a published event can't go back for review in a city Chozo doesn't serve; it stays on sale", async () => {
     const id = (await call(saveEvent, eventInput(expId), owner)).eventId as string;
     await db().doc(`events/${id}`).update({ status: "approved" });
     await call(publishEvent, { requestId: rid("pub"), orgId: ORG, eventId: id }, owner);

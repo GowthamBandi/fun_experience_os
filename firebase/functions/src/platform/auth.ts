@@ -42,7 +42,7 @@ export function requireAdmin(context: CallableContext, action: string): Verified
 export const ADMIN_CAPABILITIES = {
   /** Announcements, notifications, audience previews and templates. */
   "announcements.manage": ["platform-owner", "super-admin"],
-  /** setAccountStatus: pause / block / re-activate PULSE people. */
+  /** setAccountStatus: pause / block / re-activate Chozo people. */
   "accounts.moderate": ["platform-owner", "super-admin"],
 } as const satisfies Record<string, readonly AdminRole[]>;
 

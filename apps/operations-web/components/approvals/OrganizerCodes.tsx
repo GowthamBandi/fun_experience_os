@@ -107,7 +107,7 @@ export function OrganizerCodes({ backHref }: { backHref: string }) {
           className="max-h-[70vh]"
           empty={
             records.length === 0 ? (
-              <Empty emoji="🗝️" title="No organizer applications yet" body="Applications appear here once an organizer applies from the PULSE app." />
+              <Empty emoji="🗝️" title="No organizer applications yet" body="Applications appear here once an organizer applies from the Chozo app." />
             ) : (
               <Empty emoji="🔎" title="No applications match" body="Try another name or id." />
             )

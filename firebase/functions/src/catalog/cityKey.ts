@@ -1,6 +1,6 @@
 /**
  * City names → the key events are matched on, so "Bangalore " and
- * "Bengaluru" are one city. Must stay identical to the PULSE app's
+ * "Bengaluru" are one city. Must stay identical to the Chozo app's
  * `cityKey` (experience_os lib/src/data/location/area.dart): the app
  * queries `venue.cityKey == cityKey(person's city)`. Shared vectors live in
  * test/cityKey.test.ts and the app's test/area_test.dart.

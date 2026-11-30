@@ -57,7 +57,7 @@ export function bookingCancellation(booking: Pick<BookingDoc, "cancellation">, e
  * `facts.reason` tells the app which calm line to show instead of a quote.
  */
 export function cancellationRefusal(v: Exclude<CancelVerdict, { ok: true }>): DomainError {
-  const nextStep = "If something has gone wrong, contact PULSE support.";
+  const nextStep = "If something has gone wrong, contact Chozo support.";
   if (v.reason === "not-allowed") {
     return new DomainError("PRECONDITION", "This booking can't be cancelled — the organizer doesn't allow cancellations.", {
       nextStep,

@@ -109,7 +109,7 @@ export async function attachKycDocument(
     if (r.exists) return { ...(r.data()!.result as { slot: KycSlot; path: string }), replayed: true };
     const status = appSnap.data()?.status;
     if (status === "rejected") {
-      throw precondition("Your organizer application was not approved.", "Contact PULSE support if your circumstances have changed.");
+      throw precondition("Your organizer application was not approved.", "Contact Chozo support if your circumstances have changed.");
     }
     const now = serverNow();
     const prev = (snap.data()?.documents ?? {})[command.slot] as KycDocumentEntry | undefined;

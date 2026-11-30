@@ -123,7 +123,7 @@ export function KpiBento({ range, rangeKey, start }: { range: TimeRange; rangeKe
         <Stat
           label="Active organizers"
           value={countFull(organizers.value)}
-          hint="On PULSE right now"
+          hint="On Chozo right now"
           loading={organizers.loading}
           error={organizers.error}
           onRetry={organizers.retry}

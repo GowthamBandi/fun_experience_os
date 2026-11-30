@@ -48,7 +48,7 @@ export function AudienceBuilder({ value, onChange, purpose }: { value: AudienceF
     <>
       <Avatar name={a.displayName ?? a.uid} size={30} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-semibold text-text">{a.displayName ?? "PULSE member"}</span>
+        <span className="block truncate font-semibold text-text">{a.displayName ?? "Chozo member"}</span>
         <span className="block truncate text-[11.5px] text-text-3">
           {[a.phoneMasked, a.role === "organizer" ? `Organizer${a.orgs.length ? ` · ${a.orgs.map((o) => o.name).join(", ")}` : ""}` : "Customer", a.accountStatus !== "active" ? a.accountStatus : null].filter(Boolean).join(" · ")}
         </span>
@@ -128,7 +128,7 @@ export function AudienceBuilder({ value, onChange, purpose }: { value: AudienceF
           <p className="flex items-start gap-1.5 text-[12px] leading-[1.45] text-text-3">
             <Info aria-hidden className="mt-[1px] h-3.5 w-3.5 shrink-0" />
             {purpose === "announcement"
-              ? "Matched on the city the app sends when it opens (the phone keeps the city; PULSE doesn't store where people are)."
+              ? "Matched on the city the app sends when it opens (the phone keeps the city; Chozo doesn't store where people are)."
               : "Sent to the city push topics only — there are no inbox items for a city send, and it can't be filtered by platform, build or exclusions."}
           </p>
         </fieldset>
@@ -382,7 +382,7 @@ export function ReachEstimate({ audience, purpose, sendPush }: { audience: Audie
                 {p.sample.map((s) => (
                   <li key={s.uid} className="inline-flex items-center gap-1.5 rounded-pill bg-[rgba(255,255,255,0.06)] py-0.5 pl-0.5 pr-2.5 text-[12px] text-text-2">
                     <Avatar name={s.displayName ?? s.uid} size={20} />
-                    {s.displayName ?? "PULSE member"}
+                    {s.displayName ?? "Chozo member"}
                   </li>
                 ))}
               </ul>

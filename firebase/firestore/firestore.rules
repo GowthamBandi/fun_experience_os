@@ -119,7 +119,7 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Category cover images (set by PULSE operations; shown when an
+    // Category cover images (set by Chozo operations; shown when an
     // experience has no photo of its own). Readable by every signed-in user.
     match /categoryCovers/{key} {
       // Public catalog imagery: also needed on the sign-in screens.
@@ -365,7 +365,7 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Published only after PULSE approval: marketing content and seat counts.
+    // Published only after Chozo approval: marketing content and seat counts.
     match /trips/{tripId} {
       allow read: if user() || isAdmin();
       allow write: if false;

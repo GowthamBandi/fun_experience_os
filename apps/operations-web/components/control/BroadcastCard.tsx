@@ -31,7 +31,7 @@ export function BroadcastCard() {
   const input = "rounded-control border border-line bg-transparent px-3 py-2 text-text";
 
   const send = async () => {
-    if (!window.confirm(audience === "all" ? "Send this push to everyone on PULSE?" : `Send this push to everyone in ${city}?`)) return;
+    if (!window.confirm(audience === "all" ? "Send this push to everyone on Chozo?" : `Send this push to everyone in ${city}?`)) return;
     setSending(true);
     try {
       const r = await sendBroadcast({ audience, city: audience === "city" ? city.trim() : undefined, title: title.trim(), body: body.trim(), reason: reason.trim() });

@@ -351,7 +351,7 @@ async function onboardOrganizers(admin: Session): Promise<Org[]> {
     for (const slot of slots) {
       if ((kyc?.documents as Json | undefined)?.[slot]) continue;
       const path = `kyc/${session.uid}/${slot}-seed${slot}01.pdf`;
-      await getStorage().bucket().file(path).save(Buffer.from(`%PDF-1.4\n% PULSE emulator seed: ${slot}\n%%EOF\n`), { contentType: "application/pdf" });
+      await getStorage().bucket().file(path).save(Buffer.from(`%PDF-1.4\n% Chozo emulator seed: ${slot}\n%%EOF\n`), { contentType: "application/pdf" });
       await call("attachKycDocument", session, { requestId: `${RUN}-kyc-${slot}-${session.uid}`, slot, path });
       count("KYC documents", "done");
     }
@@ -464,7 +464,7 @@ async function ensureExperiences(org: Org, admin: Session): Promise<Record<strin
     ids[key] = experienceId;
     let doc = await get("experiences", experienceId);
     if (doc!.status === "draft" || doc!.status === "changes-requested") {
-      await call("submitExperience", org.owner, { agreementVersion: "ORG-EVENT-1.0", requestId: `${RUN}-expsub-${experienceId}`, orgId: org.orgId, experienceId });
+      await call("submitExperience", org.owner, { agreementVersion: "ORG-EVENT-1.1", requestId: `${RUN}-expsub-${experienceId}`, orgId: org.orgId, experienceId });
       doc = await get("experiences", experienceId);
     }
     if (doc!.status === "submitted") {
@@ -499,7 +499,7 @@ async function ensureEvents(org: Org, admin: Session, experienceIds: Record<stri
     const eventId = saved.eventId as string;
     let ev = await get("events", eventId);
     if (ev!.status === "draft" || ev!.status === "changes-requested") {
-      await call("submitEvent", org.owner, { agreementVersion: "ORG-EVENT-1.0", requestId: `${RUN}-evsub-${eventId}`, orgId: org.orgId, eventId });
+      await call("submitEvent", org.owner, { agreementVersion: "ORG-EVENT-1.1", requestId: `${RUN}-evsub-${eventId}`, orgId: org.orgId, eventId });
       ev = await get("events", eventId);
     }
     if (ev!.status === "submitted") {
@@ -772,7 +772,7 @@ async function ensureTrips(org: Org, ops: Session) {
 // --------------------------------------------------------- service cities
 
 /**
- * The cities PULSE serves (appConfig/cities via setServiceCities): the app's
+ * The cities Chozo serves (appConfig/cities via setServiceCities): the app's
  * city pickers list the active ones and the server refuses event venues and
  * trip starts elsewhere. Pune (one seeded organizer) is listed but switched
  * off, so the console shows both states. Left alone when already set.

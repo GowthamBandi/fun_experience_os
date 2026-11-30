@@ -95,7 +95,7 @@ describe("saveExperience", () => {
 describe("review cases carry the rules in plain words and the reviewer flags", () => {
   test("experience: No cancellations is flagged", async () => {
     const r = await call(saveExperience, withoutPolicy({ cancellation: presetRules("none") }), owner);
-    const s = await call(submitExperience, { agreementVersion: "ORG-EVENT-1.0", requestId: rid(), orgId: ORG, experienceId: r.experienceId }, owner);
+    const s = await call(submitExperience, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId: ORG, experienceId: r.experienceId }, owner);
     expect(await doc(`governanceCases/${s.caseId}`)).toMatchObject({
       cancellationSummary: "No cancellations. Once booked, a spot can't be cancelled.",
       cancellationFlags: ["no-cancellations"],
@@ -104,7 +104,7 @@ describe("review cases carry the rules in plain words and the reviewer flags", (
 
   test("experience: a 72-hour cut-off is flagged; an old draft with only the string submits unflagged", async () => {
     const r = await call(saveExperience, withoutPolicy({ cancellation: custom({ cutoffHours: 72, tiers: tiers([96, 100]) }) }), owner);
-    const s = await call(submitExperience, { agreementVersion: "ORG-EVENT-1.0", requestId: rid(), orgId: ORG, experienceId: r.experienceId }, owner);
+    const s = await call(submitExperience, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId: ORG, experienceId: r.experienceId }, owner);
     expect(await doc(`governanceCases/${s.caseId}`)).toMatchObject({
       cancellationSummary: "Full refund if you cancel 4+ days before. No refund from 4 to 3 days. No cancelling in the last 3 days.",
       cancellationFlags: ["long-cutoff"],
@@ -114,7 +114,7 @@ describe("review cases carry the rules in plain words and the reviewer flags", (
     const old = await call(saveExperience, experienceInput({ cancellationPolicy: "strict" }), owner);
     const { FieldValue } = await import("firebase-admin/firestore");
     await db().doc(`experiences/${old.experienceId}`).update({ cancellation: FieldValue.delete() });
-    const s2 = await call(submitExperience, { agreementVersion: "ORG-EVENT-1.0", requestId: rid(), orgId: ORG, experienceId: old.experienceId }, owner);
+    const s2 = await call(submitExperience, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId: ORG, experienceId: old.experienceId }, owner);
     expect(await doc(`governanceCases/${s2.caseId}`)).toMatchObject({
       cancellationSummary: "Full refund if you cancel 7+ days before. No refund in the last 7 days.",
       cancellationFlags: [],
@@ -124,7 +124,7 @@ describe("review cases carry the rules in plain words and the reviewer flags", (
   test("experience: stored rules that went bad are refused at submit", async () => {
     const r = await call(saveExperience, withoutPolicy({ cancellation: custom() }), owner);
     await db().doc(`experiences/${r.experienceId}`).update({ "cancellation.tiers": tiers([10, 50], [20, 60]) });
-    expect(await errorOf(call(submitExperience, { agreementVersion: "ORG-EVENT-1.0", requestId: rid(), orgId: ORG, experienceId: r.experienceId }, owner))).toMatchObject({
+    expect(await errorOf(call(submitExperience, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId: ORG, experienceId: r.experienceId }, owner))).toMatchObject({
       code: "INVALID_INPUT",
       facts: { field: "cancellation" },
     });
@@ -137,7 +137,7 @@ describe("review cases carry the rules in plain words and the reviewer flags", (
 
     // The experience's rules changed since (an approved revision): submit copies the current ones.
     await db().doc(`experiences/${xId}`).update({ cancellation: presetRules("none"), cancellationPolicy: "none" });
-    const s = await call(submitEvent, { agreementVersion: "ORG-EVENT-1.0", requestId: rid(), orgId: ORG, eventId: e.eventId }, owner);
+    const s = await call(submitEvent, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId: ORG, eventId: e.eventId }, owner);
     expect(await doc(`events/${e.eventId}`)).toMatchObject({ status: "submitted", cancellation: presetRules("none"), cancellationPolicy: "none" });
     expect(await doc(`governanceCases/${s.caseId}`)).toMatchObject({ cancellationFlags: ["no-cancellations"] });
   });
@@ -165,7 +165,7 @@ describe("an approved revision's new rules reach upcoming events; existing booki
 
     // The revision (No cancellations) is approved and merged.
     const rev = await call(saveExperience, withoutPolicy({ experienceId: xId, cancellation: presetRules("none") }), owner);
-    await call(submitExperience, { agreementVersion: "ORG-EVENT-1.0", requestId: rid(), orgId: ORG, experienceId: rev.experienceId }, owner);
+    await call(submitExperience, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId: ORG, experienceId: rev.experienceId }, owner);
     await db().doc(`experiences/${rev.experienceId}`).update({ status: "approved" });
     await applyApprovedRevision(rev.experienceId).catch(() => "skipped"); // the live trigger may win
     await waitUntil(async () => (await doc(`experiences/${xId}`)).cancellationPolicy === "none");

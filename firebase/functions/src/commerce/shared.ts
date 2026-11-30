@@ -11,7 +11,7 @@ export const ticketRef = (id: string) => db().collection(C.tickets).doc(id);
 export const providerPaymentRef = (providerPaymentId: string) =>
   db().collection(C.providerPayments).doc(providerPaymentId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 120) || "_");
 
-/** Which PULSE payment a Razorpay payment id was recorded against (`providerPayments/{pay_id}`). */
+/** Which Chozo payment a Razorpay payment id was recorded against (`providerPayments/{pay_id}`). */
 export interface ProviderPaymentClaim {
   kind: "event" | "trip";
   paymentId: string;

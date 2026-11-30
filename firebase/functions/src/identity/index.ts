@@ -1,4 +1,4 @@
-// Identity callables (docs/API_CONTRACT.md → Identity). PULSE callables run
+// Identity callables (docs/API_CONTRACT.md → Identity). Chozo callables run
 // in asia-south1 via platform/callable.ts.
 export {
   updateMyProfile,

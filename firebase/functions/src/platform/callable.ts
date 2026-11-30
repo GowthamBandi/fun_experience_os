@@ -26,7 +26,7 @@ export function toHttpsError(error: unknown): functions.https.HttpsError {
 const functionName = () => process.env.FUNCTION_TARGET ?? process.env.K_SERVICE ?? "callable";
 
 /**
- * Standard PULSE callable: App Check enforced outside the emulator, secrets
+ * Standard Chozo callable: App Check enforced outside the emulator, secrets
  * bound at deploy time, every error mapped to a business-language payload.
  *
  * Every failure is logged once, structurally (platform/log.ts): DomainErrors

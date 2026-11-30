@@ -12,7 +12,7 @@ const ui = Plus_Jakarta_Sans({ subsets: ["latin"], weight: ["400", "500", "600",
 const ENV_PREFIX = process.env.NEXT_PUBLIC_DATA_MODE === "firebase-emulator" ? "[Emulator] " : process.env.NEXT_PUBLIC_APP_ENV === "staging" ? "[Staging] " : "";
 
 export const metadata: Metadata = {
-  title: `${ENV_PREFIX}PULSE Admin`,
+  title: `${ENV_PREFIX}Chozo Admin`,
   description: "Marketplace governance, trust and financial control for Experience OS.",
 };
 

@@ -206,7 +206,7 @@ export async function decideGovernanceCase(command: GovernanceDecisionCommand, a
       });
       const name = String(targetSnap!.data()?.displayName ?? "your organizer profile");
       const messages = {
-        approved: { kind: "organizer-approved", title: "You're approved to host on PULSE", body: `${name} is approved. Enter the Organizer Code you receive from PULSE to activate hosting.` },
+        approved: { kind: "organizer-approved", title: "You're approved to host on Chozo", body: `${name} is approved. Enter the Organizer Code you receive from Chozo to activate hosting.` },
         rejected: { kind: "organizer-rejected", title: "Organizer application not approved", body: command.note },
         "information-requested": { kind: "organizer-changes-requested", title: "Your organizer application needs changes", body: command.note },
       } as const;
@@ -315,8 +315,8 @@ export async function changeMarketplaceEntityStatus(command: EntityStatusCommand
       if (publicSnap?.exists) transaction.update(publicRef, { status: command.status, statusMessage: orgMessage, updatedAt: now });
       const name = String(current.name ?? current.displayName ?? "Your organization");
       const copy = {
-        paused: { title: `${name} is paused by PULSE`, body: "New listings and dates can't be submitted while it's paused." },
-        blocked: { title: `${name} is blocked by PULSE`, body: "Hosting is blocked. Contact PULSE support for details." },
+        paused: { title: `${name} is paused by Chozo`, body: "New listings and dates can't be submitted while it's paused." },
+        blocked: { title: `${name} is blocked by Chozo`, body: "Hosting is blocked. Contact Chozo support for details." },
         active: { title: `${name} is active again`, body: "You can host and submit new listings again." },
       }[command.status as "active" | "paused" | "blocked"];
       const changed = current.status !== command.status || !!orgMessage;

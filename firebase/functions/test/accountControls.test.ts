@@ -88,7 +88,7 @@ describe("paused", () => {
     const audit = (await db().collection("auditEvents").where("resourceId", "==", uid).get()).docs.map((d) => d.data());
     expect(audit).toEqual([expect.objectContaining({ action: "account.status-changed", before: { status: "active", until: null }, after: expect.objectContaining({ status: "paused" }), reason: "Repeated chargebacks under review", source: "operations-console" })]);
     const inbox = (await db().collection("userNotifications").where("recipientUid", "==", uid).get()).docs.map((d) => d.data());
-    expect(inbox).toEqual([expect.objectContaining({ kind: "account-status", title: "Your PULSE account is paused", link: { type: "account", id: uid } })]);
+    expect(inbox).toEqual([expect.objectContaining({ kind: "account-status", title: "Your Chozo account is paused", link: { type: "account", id: uid } })]);
     expect(inbox[0]!.body).toMatch(/until .* IST\. Please talk to support/);
     expect((await auth().getUser(uid)).customClaims).toMatchObject({ acct: "paused" });
     expect((await auth().getUser(uid)).disabled).toBe(false);
@@ -118,7 +118,7 @@ describe("paused", () => {
       expect({ name, code: d.code }).toEqual({ name, code: "ACCOUNT_PAUSED" });
       expect(d.message).toMatch(/^Your account is paused until .* IST\. Contact support to restore booking\.$/);
       expect(d.facts).toEqual({ accountStatus: "paused", until: new Date(until).toISOString() });
-      expect(d.nextStep).toMatch(/contact PULSE support/);
+      expect(d.nextStep).toMatch(/contact Chozo support/);
     }
     // Same HTTPS status as other permission refusals.
     try {
@@ -195,10 +195,10 @@ describe("blocked", () => {
     expect(user.disabled).toBe(false);
     expect(user.customClaims?.acct).toBeUndefined();
     const inbox = (await db().collection("userNotifications").where("recipientUid", "==", uid).get()).docs.map((d) => d.data());
-    expect(inbox).toEqual([expect.objectContaining({ kind: "account-status", title: "Your PULSE account is active again", body: "Thanks for your patience." })]);
+    expect(inbox).toEqual([expect.objectContaining({ kind: "account-status", title: "Your Chozo account is active again", body: "Thanks for your patience." })]);
     expect(await callCode(identity.myAccess, {}, phoneCtx(uid))).toBe("OK");
     expect(((await db().doc(`accountStatusPrivate/${uid}`).get()).get("history") as unknown[]).length).toBe(2);
-    // An Auth user disabled for another reason is never re-enabled by PULSE.
+    // An Auth user disabled for another reason is never re-enabled by Chozo.
     const other = await personWithAuth();
     await auth().updateUser(other, { disabled: true });
     await setStatus(other, "paused");
@@ -290,7 +290,7 @@ describe("organization status (setMarketplaceEntityStatus)", () => {
     expect((await db().doc(`publicOrganizers/${ORG}`).get()).data()).toMatchObject({ status: "paused", statusMessage: "Please upload a fresh PAN card in Account → Verification.", handle: "sunrise" });
     const inbox = await db().collection("userNotifications").where("kind", "==", "organization-status").get();
     expect(inbox.docs.map((d) => d.get("recipientUid")).sort()).toEqual(["owner-st-0001", "staff-st-0001"]);
-    expect(inbox.docs[0]!.data()).toMatchObject({ title: "Sunrise Treks is paused by PULSE", body: "Please upload a fresh PAN card in Account → Verification.", link: { type: "organizer", id: ORG } });
+    expect(inbox.docs[0]!.data()).toMatchObject({ title: "Sunrise Treks is paused by Chozo", body: "Please upload a fresh PAN card in Account → Verification.", link: { type: "organizer", id: ORG } });
     const audit = (await db().collection("auditEvents").where("resourceId", "==", ORG).get()).docs[0]!.data();
     expect(audit.after).toMatchObject({ status: "paused", messageToOrganizer: "Please upload a fresh PAN card in Account → Verification." });
 

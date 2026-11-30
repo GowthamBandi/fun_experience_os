@@ -50,7 +50,7 @@ first.
 "customers" = signed-in people who are not active members of any organization.
 "organizers" = active members of any organization. City targeting for
 announcements uses the city the app sends with the request (the phone keeps
-the city; PULSE does not store where people are).
+the city; Chozo does not store where people are).
 
 ### Callables
 
@@ -66,7 +66,7 @@ App (any signed-in user; rate-limited):
 - `getMyAnnouncements { platform: "android"|"ios", build: int, city?: string }` → `{ items: [ { id, title, body, format, tone, imageUrl, primaryCta, secondaryCta, dismissible, requireAck, frequency, priority, endsAt } ] }` — only live, in-window, audience-matching, not already finished for this user by `frequency` (server checks receipts). Sorted by priority desc, then newest.
 - `recordAnnouncementEvent { announcementId, event: "shown" | "clicked" | "dismissed" | "acked" }` → `{ ok: true }` — idempotent per (announcement, user, event, IST day for "shown"); updates `announcementReceipts/{announcementId}__{uid}` and the counters.
 
-## 2. Notifications (pushes + inbox items from PULSE to chosen people)
+## 2. Notifications (pushes + inbox items from Chozo to chosen people)
 
 Admin callable `sendNotification { requestId, audience, title 3..65, body 5..240, imageUrl?, link?: {type,id}, url?, style: "standard" | "rich", scheduleAt?: ISO, reason }` → `{ id, status: "sent" | "scheduled", recipients }`.
 - Writes an inbox item (`userNotifications`, kind `"admin-message"`, with `imageUrl`, `style`, `link`/`url`) for every recipient (uids/orgs/customers/organizers/all — paged writes, cap 50 000 per send) and sends push (FCM topic `all` / `city_<key>` for all/cities; per-user tokens otherwise; skipped in the emulator as `broadcast.ts` does).
@@ -93,7 +93,7 @@ Admin callable `setAccountStatus { requestId, uid, status: "active" | "paused" |
 - CTA: `link` → existing deep-link routing; `url` → external browser.
 - `admin-message` inbox items show the image and open the link/url.
 - Account status: listen to `accountStatus/{uid}`; `paused` → a calm banner on Explore/You ("Your account is paused until 2 Dec. You can look around, but you can't book right now." + messageToUser + "Contact support"), booking/review/waitlist buttons show the reason instead of failing late; `blocked` → full-screen "Account suspended" (messageToUser if readable, support contact) and sign-out; Firebase `user-disabled` errors at sign-in show the same screen.
-- Organizer status (`publicOrganizers/{orgId}.status` for the workspace org): `paused` → host-mode banner "Your organization is paused by PULSE: …" (new listings/dates can't be submitted), `blocked` → host mode shows a blocked screen with support contact.
+- Organizer status (`publicOrganizers/{orgId}.status` for the workspace org): `paused` → host-mode banner "Your organization is paused by Chozo: …" (new listings/dates can't be submitted), `blocked` → host mode shows a blocked screen with support contact.
 
 ## 5. Server + console details (as built, 24 Nov 2026)
 
@@ -166,7 +166,7 @@ setAccountStatus. `searchAccounts` needs either.
 - Recipients: `users` = the uids (minus exclusions); `orgs` = active members;
   `organizers` = every active member of any org; `customers` = everyone else;
   `all` = both. Console operators and blocked accounts are skipped.
-  `cities` has no inbox items (PULSE doesn't know who is where): push to the
+  `cities` has no inbox items (Chozo doesn't know who is where): push to the
   city topics only, `recipients: null`. Platform/build filters and exclusions
   can't be combined with `cities` (`INVALID_INPUT`).
 - Push: `all` without filters/exclusions → topic `all` (inbox items are
@@ -184,7 +184,7 @@ setAccountStatus. `searchAccounts` needs either.
   all/cities, per-user tokens otherwise, no inbox item), counts toward the
   quota for `all/customers/cities`, and is refused at publish when the quota
   is used up (scheduled ones record `pushStatus: "skipped-daily-limit"`).
-- Admin push respects no channel opt-outs (PULSE operational messages).
+- Admin push respects no channel opt-outs (Chozo operational messages).
 
 ### Templates
 `notificationTemplates/{id}` = `{ name 3..60, kind: "announcement" | "notification",

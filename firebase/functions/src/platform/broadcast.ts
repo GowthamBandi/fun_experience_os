@@ -1,7 +1,7 @@
 /**
  * Console broadcasts: one push to everyone, or to one city. The app keeps the
  * city on the phone and subscribes to an FCM topic for it (`city_<key>`), so
- * PULSE never stores where people are. Audited; at most 3 per day.
+ * Chozo never stores where people are. Audited; at most 3 per day.
  */
 import { getMessaging } from "firebase-admin/messaging";
 import { callable, oneOf, str } from "./callable";
@@ -29,7 +29,7 @@ export async function broadcastsInLastDay(): Promise<number> {
 /** Refuses a broad push once BROADCASTS_PER_DAY have gone out in 24 hours (shared quota, contract §2). */
 export async function assertBroadcastQuota(message?: string): Promise<void> {
   if ((await broadcastsInLastDay()) >= BROADCASTS_PER_DAY) {
-    throw new DomainError("PRECONDITION", message ?? `At most ${BROADCASTS_PER_DAY} broadcasts a day, so people don't mute PULSE.`, {
+    throw new DomainError("PRECONDITION", message ?? `At most ${BROADCASTS_PER_DAY} broadcasts a day, so people don't mute Chozo.`, {
       nextStep: "Target specific people or organizations, or wait until tomorrow.",
       facts: { dailyLimit: BROADCASTS_PER_DAY },
     });

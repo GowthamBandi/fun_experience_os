@@ -74,7 +74,7 @@ const defaultFetcher: Fetcher = async (url) => {
       method: "GET",
       redirect: "manual",
       signal: ctrl.signal,
-      headers: { "User-Agent": "Mozilla/5.0 (PULSE link check)" },
+      headers: { "User-Agent": "Mozilla/5.0 (Chozo link check)" },
     });
     await res.body?.cancel();
     return { status: res.status, location: res.headers.get("location") };

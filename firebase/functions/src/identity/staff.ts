@@ -71,7 +71,7 @@ function assertOrganizerOpen(snap: DocumentSnapshot) {
   const status = snap.data()?.status;
   if (!snap.exists || (status !== "active" && status !== "paused")) {
     throw new DomainError("PRECONDITION", "This organizer can't manage staff right now.", {
-      nextStep: "Contact PULSE support.",
+      nextStep: "Contact Chozo support.",
     });
   }
 }
@@ -441,7 +441,7 @@ export async function revokeStaff(command: RevokeStaffCommand, actor: PhoneActor
         recipientUid: command.uid!,
         kind: "staff-revoked",
         title: "Your team access ended",
-        body: "Your staff access for this organizer was removed. Your PULSE account is unchanged.",
+        body: "Your staff access for this organizer was removed. Your Chozo account is unchanged.",
         dedupeKey: `${membershipId(command.orgId, command.uid!)}:v${version}`,
         link: { type: "organizer", id: command.orgId },
       });

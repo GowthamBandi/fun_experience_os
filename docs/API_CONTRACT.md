@@ -1,6 +1,6 @@
 # Experience OS: client ↔ backend contract (v1)
 
-This is the canonical callable API used by PULSE (Flutter) and the Operations Console.
+This is the canonical callable API used by Chozo (Flutter) and the Operations Console.
 
 **Implementation location:** `firebase/functions/src/{identity,catalog,commerce}`.
 
@@ -42,7 +42,7 @@ This is the canonical callable API used by PULSE (Flutter) and the Operations Co
 | `saveExperience` | `experiences.edit` | `{ requestId, orgId, experienceId?, title, tagline, category, activity, description, highlights[], format, genderRule, ageMin, ageMax?, idRequired, rules[], bring[], safety: { level, measures[] }, cancellationPolicy: "flexible"\|"moderate"\|"strict", config?: {…category fields} , coverStyle?: { seed:int } , mediaPaths?: string[] }` | `{ experienceId, status: "draft" }`. Only `draft` and `changes-requested` experiences are editable; edits after approval create a new draft version |
 | `submitExperience` | `experiences.submit` | `{ requestId, orgId, experienceId }` | `submitted` + `governanceCase` of kind `experience-approval` |
 | `saveEvent` | `events.edit` (scope) | `{ requestId, orgId, eventId?, experienceId, arenaId?, venue: { name, area, city, address, lat?, lng? }, startsAt, durationMinutes, capacity: { max, min, blocked?:0 }, priceMinor, currency:"INR", primaryUid, staffUids?: string[] }` | `{ eventId, status: "draft" }`. The experience must belong to the organizer; `primaryUid` must hold active `events.operate` for this event. Drafts save in any city; a live edit (approved / published / booking-closed) that sends the event back for review is refused with the service-city `PRECONDITION` when its venue city isn't an active service city (checked before it is un-published) |
-| `submitEvent` | `events.submit` (scope) | `{ requestId, orgId, eventId }` | `submitted` + `event-approval` case. The venue city must be an active service city (`appConfig/cities`, below), else `PRECONDITION` "PULSE isn't available in <city> yet. Choose one of the cities PULSE serves." |
+| `submitEvent` | `events.submit` (scope) | `{ requestId, orgId, eventId }` | `submitted` + `event-approval` case. The venue city must be an active service city (`appConfig/cities`, below), else `PRECONDITION` "Chozo isn't available in <city> yet. Choose one of the cities Chozo serves." |
 | `publishEvent` | `events.publish` (scope) | `{ requestId, orgId, eventId }` | Allowed only when the event and experience are `approved`, the organizer is `active`, an approved commercial agreement exists, the responsibility holds, and the start is in the future. Result: `published` |
 | `setEventResponsibility` | `events.edit` (scope) | `{ requestId, orgId, eventId, primaryUid, staffUids? }` | Keeps the invariant |
 | `setEventPhase` | `events.operate` (scope) | `{ requestId, orgId, eventId, phase: "booking-closed"\|"live"\|"completed" }` | Moves the lifecycle forward only |
@@ -108,14 +108,14 @@ This is the canonical callable API used by PULSE (Flutter) and the Operations Co
 | `reissueStaffCode` | 30 per hour |
 | `updateStaff` + `revokeStaff` (shared) | 60 per hour |
 | `submitReview` | 10 per hour |
-| `saveExperience` + `saveEvent` (shared) | 600 per 10 min (sized for PULSE autosave, ~700 ms after each edit) |
+| `saveExperience` + `saveEvent` (shared) | 600 per 10 min (sized for Chozo autosave, ~700 ms after each edit) |
 | `submitExperience` + `submitEvent` (shared) | 30 per hour |
 | `publishEvent` + `setEventPhase` + `setEventResponsibility` (shared) | 60 per 10 min |
 | `cancelEvent` | 10 per hour |
 | `updateMyProfile` | 20 per hour |
 | `registerPushToken` + `unregisterPushToken` (shared) | 30 per hour |
 
-`listEventAttendees` is not rate limited: it is a read gated by `attendees.view` and bounded to one event, and the PULSE host workspace calls it once per event on every refresh (a per-uid budget locked hosts out and serialised the parallel calls on one bucket document). Admin-only callables are not rate limited (few, audited, behind verified-email claims). `razorpayWebhook` verifies the HMAC signature first (cheap, constant-time) and does no other work for an unsigned request.
+`listEventAttendees` is not rate limited: it is a read gated by `attendees.view` and bounded to one event, and the Chozo host workspace calls it once per event on every refresh (a per-uid budget locked hosts out and serialised the parallel calls on one bucket document). Admin-only callables are not rate limited (few, audited, behind verified-email claims). `razorpayWebhook` verifies the HMAC signature first (cheap, constant-time) and does no other work for an unsigned request.
 
 ---
 

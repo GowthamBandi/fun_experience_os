@@ -1,6 +1,6 @@
 /**
  * Organizer onboarding primitives shared by the console (decideCase approval,
- * reissueOrganizerCode) and PULSE (redeemOrganizerCode). ADR-0004.
+ * reissueOrganizerCode) and Chozo (redeemOrganizerCode). ADR-0004.
  */
 
 import type { Timestamp } from "firebase-admin/firestore";

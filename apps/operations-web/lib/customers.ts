@@ -23,8 +23,8 @@ const badge = (map: Record<string, { label: string; tone: BadgeTone }>, status: 
   return (s && map[s]) || { label: s ?? "—", tone: "muted" as BadgeTone };
 };
 
-/** The name the PULSE app falls back to (catalog/reviews.ts authorName). */
-export const MEMBER_FALLBACK = "PULSE member";
+/** The name the Chozo app falls back to (catalog/reviews.ts authorName). */
+export const MEMBER_FALLBACK = "Chozo member";
 
 export function customerName(displayName: string | null | undefined): string {
   return str(displayName) ?? MEMBER_FALLBACK;

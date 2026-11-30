@@ -1,5 +1,5 @@
 /**
- * Approvals queue: pure helpers (lanes, selection, PULSE preview mapping, revision diff).
+ * Approvals queue: pure helpers (lanes, selection, Chozo preview mapping, revision diff).
  */
 
 import type { BadgeTone } from "@/components/pulse/Badge";
@@ -193,11 +193,11 @@ export function caseMeta(raw: Raw, now: Date | null): string {
   return [city ?? (host ? `by ${host}` : null), category?.replace(/[-_]+/g, " "), when].filter((p) => p && p !== "—").join(" · ") || "—";
 }
 
-/* ---------------------------------------------------- PULSE preview model */
+/* ---------------------------------------------------- Chozo preview model */
 
 export type ArtPattern = "court" | "rings" | "contours" | "film" | "orbits" | "waves" | "dots" | "grid";
 
-// Same colours and patterns as ExperienceCategory in the PULSE app.
+// Same colours and patterns as ExperienceCategory in the Chozo app.
 export const CATEGORY_ART: Record<string, { label: string; color: string; pattern: ArtPattern }> = {
   sports: { label: "Sports", color: "#B6F04A", pattern: "court" },
   music: { label: "Music", color: "#FF7AB6", pattern: "rings" },

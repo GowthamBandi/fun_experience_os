@@ -59,7 +59,7 @@ export function AnnouncementsLibrary() {
             Announcements <em className="hl">library</em>
           </>
         }
-        subtitle="In-app messages people see when they open PULSE — popups, full-screen takeovers, bottom sheets, banners and inbox items. Every change is audited."
+        subtitle="In-app messages people see when they open Chozo — popups, full-screen takeovers, bottom sheets, banners and inbox items. Every change is audited."
       />
 
       <Card className="flex flex-col gap-4 p-4 sm:p-5">

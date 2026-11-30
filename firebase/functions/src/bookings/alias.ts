@@ -1,5 +1,5 @@
 /**
- * The booking alias rule, mirrored from PULSE `AliasGenerator.validate`
+ * The booking alias rule, mirrored from Chozo `AliasGenerator.validate`
  * (lib/src/features/booking/alias_generator.dart). The app checks first for a
  * friendly message; this is the boundary, so a direct callable can't book
  * under a phone number, markup or a 40-character string.

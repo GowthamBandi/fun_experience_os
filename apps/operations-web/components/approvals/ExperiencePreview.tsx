@@ -188,7 +188,7 @@ function DetailScreen({ p, city }: { p: PreviewModel; city: string | null }) {
           <ul>
             {p.safety.measures.map((m, i) => <Bullet key={i} icon={<Shield />} tone="text-info">{m}</Bullet>)}
             <Bullet icon={<Stethoscope />} tone="text-info">First aid available on site</Bullet>
-            <Bullet icon={<LifeBuoy />} tone="text-info">Report a problem any time from your pass — it goes to the host and PULSE trust &amp; safety.</Bullet>
+            <Bullet icon={<LifeBuoy />} tone="text-info">Report a problem any time from your pass — it goes to the host and Chozo trust &amp; safety.</Bullet>
           </ul>
         </Section>
 
@@ -252,7 +252,7 @@ export function ExperiencePreview({ experience, city }: { experience: Record<str
           { id: "card", label: "Explore card" },
         ]}
       />
-      <PhoneFrame label={`PULSE preview of ${p.title}`}>{mode === "detail" ? <DetailScreen p={p} city={city} /> : <CardScreen p={p} city={city} />}</PhoneFrame>
+      <PhoneFrame label={`Chozo preview of ${p.title}`}>{mode === "detail" ? <DetailScreen p={p} city={city} /> : <CardScreen p={p} city={city} />}</PhoneFrame>
       <p className="max-w-[340px] text-center text-[12px] leading-[1.45] text-text-3">Date, venue, price and spots belong to each event the host schedules, so they aren’t part of this review.</p>
     </div>
   );

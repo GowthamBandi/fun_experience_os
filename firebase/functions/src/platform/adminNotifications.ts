@@ -1,5 +1,5 @@
 /**
- * Notifications from PULSE to chosen people (docs/NOTIFICATION_CENTER_CONTRACT.md §2 / §5):
+ * Notifications from Chozo to chosen people (docs/NOTIFICATION_CENTER_CONTRACT.md §2 / §5):
  * an inbox item (`userNotifications`, kind "admin-message") for every
  * recipient plus a push — the `all` topic for everyone (no filters), city
  * topics for cities, otherwise each person's devices through the existing
@@ -190,7 +190,7 @@ export async function sendNotificationCommand(admin: VerifiedActor, data: unknow
   }
 
   if (limited) {
-    await assertBroadcastQuota(`At most ${BROADCASTS_PER_DAY} sends to everyone, customers or cities a day (shared with broadcasts), so people don't mute PULSE.`);
+    await assertBroadcastQuota(`At most ${BROADCASTS_PER_DAY} sends to everyone, customers or cities a day (shared with broadcasts), so people don't mute Chozo.`);
   }
   try {
     await ref.create({ ...notificationDoc(input, admin, now), status: "sending" });

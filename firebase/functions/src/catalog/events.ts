@@ -61,7 +61,7 @@ type Phase = (typeof PHASE_ORDER)[number];
 export interface EventInput {
   experienceId: string;
   arenaId: string | null;
-  /** cityKey: normalised city, what the PULSE app's "my city" query matches. */
+  /** cityKey: normalised city, what the Chozo app's "my city" query matches. */
   /** `pinned`: lat/lng is the exact spot the organizer pinned (a Google Maps link or their phone's
    *  location), not the app's guess from the address. */
   venue: { name: string; area: string; city: string; cityKey: string; address: string; lat?: number; lng?: number; pinned?: boolean };
@@ -211,7 +211,7 @@ export async function saveEventCommand(uid: string, data: unknown) {
     const m = await requirePermission(uid, orgId, "events.edit", { tx, eventId: existingId ?? undefined });
     const orgSnap = await tx.get(organizerRef(orgId));
     if (!orgSnap.exists) throw notFoundHere("organizer");
-    if (orgSnap.data()!.status === "blocked") throw precondition("This organizer is blocked and can't schedule events.", "Contact PULSE support.");
+    if (orgSnap.data()!.status === "blocked") throw precondition("This organizer is blocked and can't schedule events.", "Contact Chozo support.");
 
     let current: Json | null = null;
     let nextStatus = "draft";
@@ -253,7 +253,7 @@ export async function saveEventCommand(uid: string, data: unknown) {
     }
 
     // A live (approved / on sale) event going back for review must be in a
-    // city PULSE serves: refuse before un-publishing it, never strand it.
+    // city Chozo serves: refuse before un-publishing it, never strand it.
     if (current && nextStatus === "draft" && !["draft", "changes-requested"].includes(String(current.status))) {
       await assertServedCity(tx, input.venue.city);
     }
@@ -346,7 +346,7 @@ export async function submitEventCommand(uid: string, data: unknown) {
     }
     const orgSnap = await tx.get(organizerRef(orgId));
     if (!orgSnap.exists || orgSnap.data()!.status !== "active") {
-      throw precondition("Your organizer account must be active to submit events.", "Contact PULSE support.");
+      throw precondition("Your organizer account must be active to submit events.", "Contact Chozo support.");
     }
     await assertServedCity(tx, String((ev.venue as Json | undefined)?.city ?? ""));
     const x = await loadApprovedExperience(tx, orgId, ev.experienceId);
@@ -427,7 +427,7 @@ export async function publishEventCommand(uid: string, data: unknown) {
     }
     const orgStatus = orgSnap.exists ? orgSnap.data()!.status : null;
     if (orgStatus !== "active") {
-      throw precondition("Your organizer account isn't active, so events can't be published.", "Contact PULSE support.", { orgStatus });
+      throw precondition("Your organizer account isn't active, so events can't be published.", "Contact Chozo support.", { orgStatus });
     }
     const valid = agreements.docs
       .map((a) => ({ id: a.id, ...a.data() }) as Json & { id: string })
@@ -436,8 +436,8 @@ export async function publishEventCommand(uid: string, data: unknown) {
     const agreement = valid[0];
     if (!agreement) {
       throw precondition(
-        "You need approved commercial terms with PULSE before publishing.",
-        "Your PULSE contact will share the commission agreement; publishing unlocks once it's approved."
+        "You need approved commercial terms with Chozo before publishing.",
+        "Your Chozo contact will share the commission agreement; publishing unlocks once it's approved."
       );
     }
     if ((ev.startsAt as Timestamp).toMillis() <= now.toMillis()) {

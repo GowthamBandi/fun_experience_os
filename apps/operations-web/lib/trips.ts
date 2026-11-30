@@ -1,7 +1,7 @@
 /**
  * Trips review queue: pure helpers (row mapping, queue order, draft presentation, decision checks).
  *
- * Source: tripDrafts/{hostTripId}, written by the PULSE organizer app. A submitted draft is
+ * Source: tripDrafts/{hostTripId}, written by the Chozo organizer app. A submitted draft is
  * "in-review"; operators approve it (status "live", tripId set), send it back
  * ("changes-requested", with a note) or reject it, through the reviewTrip callable.
  */
@@ -406,7 +406,7 @@ export const OUTCOME_COPY: Record<TripOutcome, { title: (t: string) => string; c
   approved: {
     title: (t) => `Approve ${t}?`,
     confirm: "Approve trip",
-    consequence: "Publishes the trip in PULSE with these departures, prices and rooms. A revision replaces the live version.",
+    consequence: "Publishes the trip in Chozo with these departures, prices and rooms. A revision replaces the live version.",
     toast: "Trip approved",
     reasonLabel: "Note",
   },
@@ -450,7 +450,7 @@ export function tripDecisionKey(row: Pick<TripRow, "id" | "version" | "status">,
 /** The success toast body for a reviewTrip result. */
 export function tripOutcomeMessage(outcome: TripOutcome, result: { status: string; tripId: string | null; replayed?: boolean }, revision: boolean): string {
   const replay = result.replayed ? " (already applied — this was a safe retry)" : "";
-  if (outcome === "approved") return `${revision ? "The live trip now shows this revision." : "The trip is live in PULSE."}${result.tripId ? ` Trip ${result.tripId}.` : ""}${replay}`;
+  if (outcome === "approved") return `${revision ? "The live trip now shows this revision." : "The trip is live in Chozo."}${result.tripId ? ` Trip ${result.tripId}.` : ""}${replay}`;
   if (outcome === "changes-requested") return `The organizer can edit and resubmit.${replay}`;
   return `The organizer has been told why.${replay}`;
 }

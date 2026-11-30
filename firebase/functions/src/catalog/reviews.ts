@@ -93,7 +93,7 @@ function consumeReviewLimit(uid: string) {
 /** Display alias from the public profile (never the account or phone). */
 function aliasOf(profile: Json | undefined): string {
   const dn = profile?.displayName;
-  return typeof dn === "string" && dn.trim().length > 0 ? dn.trim().slice(0, 30) : "PULSE member";
+  return typeof dn === "string" && dn.trim().length > 0 ? dn.trim().slice(0, 30) : "Chozo member";
 }
 
 export async function submitReviewCommand(uid: string, data: unknown) {

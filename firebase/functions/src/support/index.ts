@@ -1,5 +1,5 @@
 // Support requests and problem reports (support/requests.ts).
-// PULSE callables run in asia-south1; the console reply is admin-only.
+// Chozo callables run in asia-south1; the console reply is admin-only.
 import { callable, docId, obj, oneOf, optStr, requestId } from "../platform/callable";
 import { requirePhoneUser } from "../platform/actors";
 import { requireAdmin } from "../platform/auth";
@@ -10,20 +10,20 @@ import {
   submitSupportRequest as submitSvc,
 } from "./requests";
 
-/** PULSE (customer or organizer): opens a help request or a problem report. */
+/** Chozo (customer or organizer): opens a help request or a problem report. */
 export const submitSupportRequest = callable(async (data, context) => {
   const uid = requirePhoneUser(context).uid;
   return submitSvc(uid, parseSubmitSupport(data));
 });
 
-/** PULSE: the opener replies on their own request. */
+/** Chozo: the opener replies on their own request. */
 export const addSupportMessage = callable(async (data, context) => {
   const uid = requirePhoneUser(context).uid;
   const d = obj(data);
   return addSupportMessageSvc(uid, { id: docId(d.id, "id"), message: typeof d.message === "string" ? d.message : "" });
 });
 
-/** PULSE: block or unblock an organizer for yourself (support/blocks.ts). */
+/** Chozo: block or unblock an organizer for yourself (support/blocks.ts). */
 export const setOrganizerBlock = callable(async (data, context) => {
   const uid = requirePhoneUser(context).uid;
   const d = obj(data);

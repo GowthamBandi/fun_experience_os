@@ -52,7 +52,7 @@ test("deletes the identity documents, the inbox and the sign-in, and keeps booki
   expect((await fs.doc("userNotifications/n2").get()).exists).toBe(true);
   expect((await fs.doc("bookings/b-past").get()).exists).toBe(true);
   expect(deletedAuthUsers).toEqual(["del-u1"]);
-  expect((await fs.doc("reviews/r1").get()).data()).toMatchObject({ authorUid: null, authorName: "PULSE member", rating: 5 });
+  expect((await fs.doc("reviews/r1").get()).data()).toMatchObject({ authorUid: null, authorName: "Chozo member", rating: 5 });
   const audit = await fs.collection("auditEvents").where("action", "==", "account.deleted").get();
   expect(audit.docs.map((d) => d.data().resourceId)).toEqual(["del-u1"]);
 });

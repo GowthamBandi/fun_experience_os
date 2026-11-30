@@ -83,7 +83,7 @@ describe("representative multi-field queries run and return the seeded rows", ()
     expect(await ids(db().collection("userNotifications").where("read", "==", true).where("createdAt", "<", at(0)).limit(10))).toBeDefined();
   });
 
-  test("PULSE app", async () => {
+  test("Chozo app", async () => {
     const ids = async (q: FirebaseFirestore.Query) => (await q.get()).docs.map((d) => d.id);
     // firebase_repositories.dart fetchExperiences
     expect(await ids(db().collection("events").where("status", "==", "published").where("startsAt", ">", at(-12 * H)).orderBy("startsAt").limit(200))).toContain(eventId);

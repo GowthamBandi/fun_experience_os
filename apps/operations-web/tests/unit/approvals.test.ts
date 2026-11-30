@@ -121,7 +121,7 @@ describe("experience preview", () => {
     coverStyle: { seed: 11 },
     organizerName: "Weekend Cricket Club",
   };
-  it("maps backend fields the way the PULSE app reads them", () => {
+  it("maps backend fields the way the Chozo app reads them", () => {
     const p = toPreview(doc);
     expect(p.title).toBe("Sunday Box Cricket");
     expect(p.highlights).toEqual(["Floodlit turf"]);

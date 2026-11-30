@@ -1,5 +1,5 @@
 /**
- * Category cover images, set by PULSE operations in the super admin.
+ * Category cover images, set by Chozo operations in the super admin.
  * `categoryCovers/{categoryKey}` = { url, path, updatedAt, updatedBy }.
  * An experience without its own photo shows its category's cover; the apps
  * ship no images of their own. Files live in Storage at
@@ -13,7 +13,7 @@ import { writeAudit } from "../platform/audit";
 import { isEmulator } from "../platform/security";
 import { CATEGORY_KEYS } from "./categories";
 
-/** Category keys plus app banner slots (the "Host on PULSE" banner). */
+/** Category keys plus app banner slots (the "Host on Chozo" banner). */
 const CATEGORY_COVER_KEYS = [...CATEGORY_KEYS, "trips", "host-promo"] as const;
 
 /** A Storage download URL for `categoryMedia/{key}-…`. */

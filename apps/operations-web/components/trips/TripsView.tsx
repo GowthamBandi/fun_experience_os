@@ -43,7 +43,7 @@ import { useTripDrafts } from "@/lib/use-trips";
 import { TripDetail } from "./TripDetail";
 
 const EMPTY: Record<TripTab, { emoji: string; title: string; body: string }> = {
-  "in-review": { emoji: "🧳", title: "No trips waiting 🎉", body: "Trips organizers submit from PULSE land here for review." },
+  "in-review": { emoji: "🧳", title: "No trips waiting 🎉", body: "Trips organizers submit from Chozo land here for review." },
   "changes-requested": { emoji: "✍️", title: "Nothing sent back", body: "Trips you return to organizers wait here until they resubmit." },
   live: { emoji: "🗺️", title: "No live trips yet", body: "Approved trips appear here." },
   rejected: { emoji: "🗂️", title: "Nothing rejected", body: "Rejected submissions appear here." },
@@ -144,7 +144,7 @@ function Trips() {
             ) : null}
           </>
         }
-        subtitle="Multi-day group trips organizers submit from PULSE. Review the full itinerary, rooms and prices, then approve, request changes or reject. Nothing goes live without a decision here."
+        subtitle="Multi-day group trips organizers submit from Chozo. Review the full itinerary, rooms and prices, then approve, request changes or reject. Nothing goes live without a decision here."
       />
 
       <Tabs

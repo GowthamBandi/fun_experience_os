@@ -32,7 +32,7 @@ function Headline({ live, attention, degraded }: { live: number; attention: numb
   if (h.kind === "neutral") {
     return (
       <>
-        Here’s <em className="hl">today</em> on PULSE.
+        Here’s <em className="hl">today</em> on Chozo.
       </>
     );
   }

@@ -23,7 +23,7 @@ export async function updateMyProfile(command: UpdateProfileCommand, actor: Phon
   const age = ageOn(command.birthDate, today);
   if (age < 0 || age > 120) throw new DomainError("INVALID_INPUT", "Enter your real date of birth.");
   if (age < MIN_AGE) {
-    throw new DomainError("NOT_ELIGIBLE", `You must be at least ${MIN_AGE} to use PULSE.`, {
+    throw new DomainError("NOT_ELIGIBLE", `You must be at least ${MIN_AGE} to use Chozo.`, {
       nextStep: "Ask a parent or guardian to book for you.",
     });
   }

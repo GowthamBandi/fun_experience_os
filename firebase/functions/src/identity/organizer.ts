@@ -56,12 +56,12 @@ export async function submitOrganizerApplication(command: OrganizerApplicationCo
 
     if (status === "approved") {
       throw new DomainError("CONFLICT", "Your organizer application is already approved.", {
-        nextStep: "Enter your Organizer Code, or ask PULSE support for a new one.",
+        nextStep: "Enter your Organizer Code, or ask Chozo support for a new one.",
       });
     }
     if (status === "rejected") {
       throw new DomainError("PRECONDITION", "Your organizer application was not approved.", {
-        nextStep: "Contact PULSE support if your circumstances have changed.",
+        nextStep: "Contact Chozo support if your circumstances have changed.",
       });
     }
     if (status === "submitted" || status === "under-review") {

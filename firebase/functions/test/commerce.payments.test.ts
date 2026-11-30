@@ -259,7 +259,7 @@ describe("payment lookup and order binding", () => {
     expect((await getDoc<Booking>(`bookings/${r.bookingId}`))!.status).toBe("held");
   });
 
-  test("one Razorpay payment settles one PULSE payment only", async () => {
+  test("one Razorpay payment settles one Chozo payment only", async () => {
     const { eventId: first } = await world();
     const { eventId: second } = await world();
     const uid = await newCustomer();

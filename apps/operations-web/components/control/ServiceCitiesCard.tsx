@@ -13,7 +13,7 @@ import {
 const EMPTY: NewCityInput = { name: "", state: "", lat: "", lng: "" };
 
 /**
- * The cities PULSE serves. The app's city pickers list only active cities,
+ * The cities Chozo serves. The app's city pickers list only active cities,
  * and organizers can't send an event or trip for review anywhere else.
  * Until the list is saved once, every city is allowed. Changes need a reason
  * and are audited.

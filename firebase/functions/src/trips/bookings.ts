@@ -651,11 +651,11 @@ export async function settleTripCapture(input: TripCaptureInput): Promise<TripSe
       });
       return { ...base, outcome: "order-mismatch", refundIds: [] };
     }
-    // One Razorpay payment settles one PULSE payment (event or trip).
+    // One Razorpay payment settles one Chozo payment (event or trip).
     if (!claimAllows(claimSnap, "trip", payment.id)) {
       raiseRiskAlert(tx, `payment-reused_${input.providerPaymentId}`, {
         kind: "payment-reused", severity: "high", orgId: payment.orgId,
-        summary: "A provider payment already recorded against another PULSE payment was presented again. Nothing was confirmed.",
+        summary: "A provider payment already recorded against another Chozo payment was presented again. Nothing was confirmed.",
         detail: { tripPaymentId: payment.id, providerPaymentId: input.providerPaymentId, claimedBy: claimSnap.data() ?? null },
       });
       return { ...base, outcome: "payment-reused", refundIds: [] };
@@ -1075,7 +1075,7 @@ export async function releaseHeldTripBooking(bookingId: string, actorUid: string
     tx.update(ref, { status: "expired", expiredAt: t, holdExpiresAt: t, updatedAt: t });
     writeAudit(tx, {
       action: "trips.hold-released", actorUid, actorRole: "system", resourceType: "tripBooking", resourceId: bookingId, orgId: b.orgId,
-      before: { status: "held" }, after: { status: "expired", travellers: b.travellers }, reason: "Account blocked by PULSE.", source: "system",
+      before: { status: "held" }, after: { status: "expired", travellers: b.travellers }, reason: "Account blocked by Chozo.", source: "system",
     });
     return true;
   });

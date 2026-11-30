@@ -2,7 +2,7 @@
  * Organizer-set cancellation rules end to end on the emulator: frozen on the
  * booking at reservation, quoted and enforced by quoteCancellation /
  * cancelBooking, old bookings and events unchanged, free bookings respecting
- * allowed + cut-off, organizer/PULSE cancellations still refunding in full.
+ * allowed + cut-off, organizer/Chozo cancellations still refunding in full.
  */
 
 import { FieldValue } from "firebase-admin/firestore";
@@ -127,7 +127,7 @@ describe("custom tiers, no cancellations, cut-off", () => {
       code: "PRECONDITION",
       message: "This booking can't be cancelled — the organizer doesn't allow cancellations.",
       facts: { reason: "not-allowed" },
-      nextStep: "If something has gone wrong, contact PULSE support.",
+      nextStep: "If something has gone wrong, contact Chozo support.",
     };
     expect(await refusalOf(commerce.quoteCancellation, { bookingId: b.bookingId }, uid)).toEqual(expected);
     expect(await refusalOf(commerce.cancelBooking, { requestId: rid(), bookingId: b.bookingId }, uid)).toEqual(expected);
@@ -189,7 +189,7 @@ describe("free bookings: no money, but allowed and the cut-off still decide", ()
   });
 });
 
-describe("organizer / PULSE cancelling the event always refunds in full", () => {
+describe("organizer / Chozo cancelling the event always refunds in full", () => {
   test("even under No cancellations", async () => {
     const { eventId } = await world({ cancellation: presetRules("none"), policy: "none", priceMinor: 30_000 });
     const uid = await newCustomer();

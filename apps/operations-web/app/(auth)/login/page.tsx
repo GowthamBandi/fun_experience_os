@@ -91,16 +91,16 @@ export default function LoginPage() {
       <section className="relative z-10 flex flex-col justify-between gap-10 px-6 pb-6 pt-8 sm:px-10 lg:min-h-screen lg:px-14 lg:py-14">
         <div className="flex items-center gap-3">
           <svg aria-hidden width="34" height="24" viewBox="0 0 34 24" className="shrink-0">
-            <polyline points="0,13 9.5,13 13.6,3 18.7,22 23.1,9.6 25.8,13 34,13" fill="none" stroke="#D9FF3F" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M24.79 5.21A9.6 9.6 0 1 0 24.79 18.79" fill="none" stroke="#D9FF3F" strokeWidth="3" strokeLinecap="round" /><circle cx="24.79" cy="18.79" r="3.2" fill="#D9FF3F" />
           </svg>
           <span className="font-display text-[18px] font-bold tracking-[-0.02em] text-text">
-            PULSE <span className="font-medium text-text-3">Admin</span>
+            Chozo <span className="font-medium text-text-3">Admin</span>
           </span>
         </div>
         <div>
           <h2 className="font-display text-[44px] font-bold leading-none tracking-[-0.04em] text-text sm:text-[56px]">
             Run the city&rsquo;s<br />
-            <em className="hl">pulse.</em>
+            <em className="hl">good times.</em>
           </h2>
           <ul className="mt-5 flex flex-wrap gap-2">
             {STICKERS.map((sticker) => (

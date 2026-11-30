@@ -120,7 +120,7 @@ describe("alertActions", () => {
 
 // The exact shape submitReview writes (catalog/reviews.ts).
 const r1 = toModReview("e1__u1", { eventId: "e1", experienceId: "x1", orgId: "o1", authorUid: "u1", authorName: "Asha", rating: 5, comment: "Loved it", status: "published", version: 1, createdAt: ts("2026-10-08T10:00:00Z"), updatedAt: ts("2026-10-08T10:00:00Z"), moderation: null });
-const r2 = toModReview("e1__u2", { eventId: "e1", authorName: "PULSE member", rating: 2, comment: "Rude staff, call 98765", status: "hidden", updatedAt: ts("2026-10-09T10:00:00Z"), moderation: { by: "admin", reason: "Personal data", at: ts("2026-10-09T10:00:00Z") } });
+const r2 = toModReview("e1__u2", { eventId: "e1", authorName: "Chozo member", rating: 2, comment: "Rude staff, call 98765", status: "hidden", updatedAt: ts("2026-10-09T10:00:00Z"), moderation: { by: "admin", reason: "Personal data", at: ts("2026-10-09T10:00:00Z") } });
 const r3 = toModReview("e2__u3", { eventId: "e2", rating: 9, status: "published" });
 
 describe("reviews", () => {

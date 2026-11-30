@@ -162,7 +162,7 @@ export async function cancelDepartureCommand(uid: string, data: unknown) {
     // it now would refund every traveller in full from the platform.
     const start = dep.start as Timestamp | undefined;
     if (!start || start.toMillis() <= now.toMillis()) {
-      throw precondition("This departure has already started, so it can't be cancelled.", "Contact PULSE support if something went wrong on the trip.");
+      throw precondition("This departure has already started, so it can't be cancelled.", "Contact Chozo support if something went wrong on the trip.");
     }
     const [bookings, payments, t, ledger] = await Promise.all([
       tx.get(db().collection(T.tripBookings).where("departureId", "==", departureId)),
@@ -172,7 +172,7 @@ export async function cancelDepartureCommand(uid: string, data: unknown) {
     ]);
     // Money already paid out to the organizer can't also be refunded from the platform.
     if (ledger.docs.some((e) => e.data().settlementId != null)) {
-      throw precondition("Money for this departure has already been paid out to you, so it can't be cancelled here.", "Contact PULSE support to cancel it.");
+      throw precondition("Money for this departure has already been paid out to you, so it can't be cancelled here.", "Contact Chozo support to cancel it.");
     }
     const title = t.exists ? String(t.data()!.title ?? "your trip") : "your trip";
     const byBooking = new Map<string, TripPaymentDoc[]>();

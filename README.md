@@ -4,12 +4,12 @@
 
 Experience OS is a **governed experience marketplace**:
 - independent organizers apply, are approved, and run experiences and events;
-- customers discover, book and attend them through the **PULSE** app;
+- customers discover, book and attend them through the **Chozo** app;
 - the platform Super Admin governs access, supply, risk, refunds, commercial terms and settlements.
 
 | Surface | Where | Technology |
 | --- | --- | --- |
-| PULSE (customer, organizer and staff app) | separate repository `exprerience_os` | Flutter |
+| Chozo (customer, organizer and staff app) | separate repository `exprerience_os` | Flutter |
 | Operations Console (Super Admin) | `apps/operations-web` | Next.js + TypeScript |
 | Backend | `firebase/` (Cloud Functions, Firestore and Storage rules, indexes) | Firebase, TypeScript |
 
@@ -81,4 +81,4 @@ Documents carrying an **OBSOLETE** banner (early product/admin planning for the 
 
 ## Unused files at the repository root
 
-`lib/`, `test/`, `android/`, `ios/`, `web/`, `linux/`, `macos/`, `windows/`, `pubspec.yaml` and `analysis_options.yaml` are the default `flutter create` counter-app scaffold. Nothing uses, builds or deploys them; the customer app is PULSE in its own repository. They can be deleted whenever the owner chooses.
+`lib/`, `test/`, `android/`, `ios/`, `web/`, `linux/`, `macos/`, `windows/`, `pubspec.yaml` and `analysis_options.yaml` are the default `flutter create` counter-app scaffold. Nothing uses, builds or deploys them; the customer app is Chozo in its own repository. They can be deleted whenever the owner chooses.

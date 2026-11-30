@@ -30,7 +30,7 @@ export function PulseMark({ className }: { className?: string }) {
       )}
     >
       <svg width="26" height="18" viewBox="0 0 34 24">
-        <polyline points="0,13 9.5,13 13.6,3 18.7,22 23.1,9.6 25.8,13 34,13" fill="none" stroke="#D9FF3F" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M24.79 5.21A9.6 9.6 0 1 0 24.79 18.79" fill="none" stroke="#D9FF3F" strokeWidth="3.2" strokeLinecap="round" /><circle cx="24.79" cy="18.79" r="3.2" fill="#D9FF3F" />
       </svg>
     </span>
   );
@@ -67,10 +67,10 @@ export function Rail({ counts, pinned, onTogglePin }: { counts: RailCounts; pinn
             : "bg-[rgba(11,10,18,0.55)] backdrop-blur-[10px]",
         )}
       >
-        <Link href="/" aria-label="PULSE Admin home" className="focus-ring mx-5 mb-3 mt-5 flex shrink-0 items-center gap-3 rounded-[14px]">
+        <Link href="/" aria-label="Chozo Admin home" className="focus-ring mx-5 mb-3 mt-5 flex shrink-0 items-center gap-3 rounded-[14px]">
           <PulseMark />
           <span className={cn("min-w-0 whitespace-nowrap transition-opacity duration-200 ease-pulse", open ? "opacity-100" : "opacity-0")}>
-            <span className="block font-display text-[17px] font-bold leading-5 tracking-[-0.02em] text-text">PULSE</span>
+            <span className="block font-display text-[17px] font-bold leading-5 tracking-[-0.02em] text-text">Chozo</span>
             <span className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-text-3">Admin console</span>
           </span>
         </Link>

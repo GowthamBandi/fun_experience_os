@@ -318,7 +318,7 @@ export function TeamTab({ q, names }: { q: BoundedQuery<MemberRow>; names: OneSh
     <Loaded
       q={q}
       skeleton={<SkeletonRows rows={3} />}
-      empty={<Card><Empty emoji="👥" title="No team yet" body="The owner joins when they redeem their Organizer Code; staff are invited from the PULSE app." /></Card>}
+      empty={<Card><Empty emoji="👥" title="No team yet" body="The owner joins when they redeem their Organizer Code; staff are invited from the Chozo app." /></Card>}
     >
       {(rows) => (
         <ul className="grid gap-4 md:grid-cols-2">

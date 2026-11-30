@@ -2,14 +2,14 @@
  * Multi-day group trips: wire model, validation and pricing.
  *
  * A trip is built by an organizer as a DRAFT (`tripDrafts/{hostTripId}`),
- * reviewed by PULSE operations (`reviewTrip`) and, once approved, published as
+ * reviewed by Chozo operations (`reviewTrip`) and, once approved, published as
  * `trips/{tripId}` with one `tripDepartures/{departureId}` per dated batch.
  *
- * The draft map mirrors PULSE's `TripDraft` (lib/src/data/models/trip_draft.dart)
+ * The draft map mirrors Chozo's `TripDraft` (lib/src/data/models/trip_draft.dart)
  * field for field; enums travel as their Dart names. Money in trip content is
  * WHOLE RUPEES (as the organizer types it); payments convert to paise.
  *
- * `quoteTrip` and `refundPercent` are ports of PULSE's `TripQuote.of` and
+ * `quoteTrip` and `refundPercent` are ports of Chozo's `TripQuote.of` and
  * `Trip.refundPercent`: the checkout and the server must always agree.
  */
 
@@ -33,7 +33,7 @@ export const TRAVELLER_GENDERS = ["woman", "man", "nonBinary"] as const;
 
 export type RefundPreset = (typeof REFUND_PRESETS)[number];
 
-/** Same tiers as PULSE `TripRefundPreset`: [daysBefore, percent]. */
+/** Same tiers as Chozo `TripRefundPreset`: [daysBefore, percent]. */
 export const REFUND_TIERS: Record<RefundPreset, Array<[number, number]>> = {
   flexible: [[15, 100], [7, 50]],
   standard: [[30, 90], [15, 50], [7, 25]],
@@ -470,7 +470,7 @@ export function depositPerPerson(d: Pick<TripDraftWire, "deposit" | "rooms">): n
   return Math.max(0, Math.min(d.deposit, from));
 }
 
-/** Port of PULSE `Trip.refundPercent`. */
+/** Port of Chozo `Trip.refundPercent`. */
 export function refundPercent(preset: RefundPreset, daysBefore: number): number {
   const tiers = [...REFUND_TIERS[preset]].sort((a, b) => b[0] - a[0]);
   for (const [days, percent] of tiers) if (daysBefore >= days) return percent;

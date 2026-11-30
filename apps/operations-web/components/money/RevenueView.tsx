@@ -35,7 +35,7 @@ function Legend({ tone, label, value, hint }: { tone: string; label: string; val
   );
 }
 
-/** Where the range's gross went: kept (net) against refunded, with PULSE's commission inside net. */
+/** Where the range's gross went: kept (net) against refunded, with Chozo's commission inside net. */
 function MoneySplit({ gross, refunds, commission, net }: { gross: number | null; refunds: number | null; commission: number | null; net: number | null }) {
   if (gross === null || refunds === null) return null;
   const base = Math.max(gross, refunds);
@@ -50,7 +50,7 @@ function MoneySplit({ gross, refunds, commission, net }: { gross: number | null;
     <div className="mt-auto pt-6">
       <div
         role="img"
-        aria-label={`Of ${inrMinor(gross)} captured, ${inrMinor(refunds)} refunded, ${inrMinor(net)} net, ${inrMinor(commission)} PULSE commission, ${inrMinor(share)} organizer share`}
+        aria-label={`Of ${inrMinor(gross)} captured, ${inrMinor(refunds)} refunded, ${inrMinor(net)} net, ${inrMinor(commission)} Chozo commission, ${inrMinor(share)} organizer share`}
         className="flex h-3 overflow-hidden rounded-pill bg-surface-high"
       >
         <span className="h-full bg-[linear-gradient(90deg,var(--primary),#B4A3FF)]" style={{ width: `${(keptShare - commissionShare) * 100}%` }} />
@@ -59,7 +59,7 @@ function MoneySplit({ gross, refunds, commission, net }: { gross: number | null;
       </div>
       <div className="mt-3 flex flex-col gap-2">
         <Legend tone="bg-primary" label="Organizer share" hint="Net − commission (organizer payable movement); not a payout" value={inrCompact(share)} />
-        <Legend tone="bg-info" label="PULSE commission" value={inrCompact(commission)} />
+        <Legend tone="bg-info" label="Chozo commission" value={inrCompact(commission)} />
         <Legend tone="bg-err" label="Refunded" value={inrCompact(refunds)} />
       </div>
     </div>

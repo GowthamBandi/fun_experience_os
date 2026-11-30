@@ -18,7 +18,7 @@ export const setAppConfig = callable(async (data, context) => {
   const minBuild = int(d.minBuild, "minBuild", 0, 1_000_000);
   const maintenance = d.maintenance === true;
   const maintenanceMessage = maintenance
-    ? str(d.maintenanceMessage ?? "PULSE is getting an upgrade. We'll be back shortly.", "Maintenance message", 5, 300)
+    ? str(d.maintenanceMessage ?? "Chozo is getting an upgrade. We'll be back shortly.", "Maintenance message", 5, 300)
     : null;
   const reason = str(d.reason, "Reason", 3, 200);
   const ref = db().doc(APP_CONFIG_DOC);

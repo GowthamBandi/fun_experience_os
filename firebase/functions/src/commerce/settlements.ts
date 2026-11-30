@@ -422,7 +422,7 @@ export async function decideSettlement(
             nextStep: "Settlements above ₹50,000 need two different admins.",
           });
         }
-        // Money only goes to an account PULSE operations have verified.
+        // Money only goes to an account Chozo operations have verified.
         const account = await requireVerifiedPayoutAccount(tx, s.orgId);
         patch.paidTo = { method: account.method, masked: account.masked, holderName: account.holderName, accountVersion: account.version };
         next = "paid";

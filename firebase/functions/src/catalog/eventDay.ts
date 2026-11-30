@@ -11,7 +11,7 @@
  *            "Team B") and notifies them, so it shows on their pass.
  * - safety:  ticks or unticks one safety check.
  * - incident: appends an incident; medium/high also raise a risk alert for
- *            PULSE trust & safety.
+ *            Chozo trust & safety.
  * - wrapUp:  remembers the wrap-up step (the server phase stays "live").
  */
 
@@ -210,7 +210,7 @@ export async function messageEventAttendeesCommand(uid: string, data: unknown) {
       .filter((b) => b.status === "confirmed" && typeof b.customerUid === "string")
       .map((b) => b.customerUid as string))];
     if (recipients.length > MAX_MESSAGE_RECIPIENTS) {
-      throw precondition("This event is too large to message from the app.", "Contact PULSE support to send it.");
+      throw precondition("This event is too large to message from the app.", "Contact Chozo support to send it.");
     }
     const ref = db().collection("eventMessages").doc();
     tx.create(ref, { eventId, orgId, text, recipients: recipients.length, createdAt: now, createdBy: uid });

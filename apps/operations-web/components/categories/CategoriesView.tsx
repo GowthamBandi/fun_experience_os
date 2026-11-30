@@ -24,7 +24,7 @@ const CATEGORIES: { key: string; label: string; emoji: string }[] = [
 
 /** Other images the apps show: banners. Same storage and rules as categories. */
 const BANNERS: { key: string; label: string; emoji: string }[] = [
-  { key: "host-promo", label: "“Host on PULSE” banner", emoji: "📣" },
+  { key: "host-promo", label: "“Host on Chozo” banner", emoji: "📣" },
 ];
 
 /**

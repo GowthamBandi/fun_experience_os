@@ -2,7 +2,7 @@
  * Public, shareable event pages: https://{site}/e/{eventId}.
  *
  * Rendered on the server so WhatsApp / Instagram / Google see the preview
- * tags (crawlers don't run JavaScript). Only what the PULSE app shows
+ * tags (crawlers don't run JavaScript). Only what the Chozo app shows
  * before booking: never the street address, participants or commercials.
  * Firebase Hosting rewrites /e/** here and caches the answer for 5 minutes.
  */
@@ -92,7 +92,7 @@ export function buildView(id: string, event: Json | null, experience: Json | nul
   return {
     kind: happened ? "happened" : "open",
     id,
-    title: str(event.title, str(exp.title, "An experience on PULSE")),
+    title: str(event.title, str(exp.title, "An experience on Chozo")),
     tagline: str(exp.tagline),
     category: str(event.category, str(exp.category, "social")),
     startsAtMs: start,
@@ -102,7 +102,7 @@ export function buildView(id: string, event: Json | null, experience: Json | nul
     city: str(venue.city),
     priceMinor: Math.max(0, Math.trunc(num(event.priceMinor))),
     spotsLeft: Math.max(0, Math.trunc(remaining)),
-    hostName: str(organizer?.name, "a verified PULSE host"),
+    hostName: str(organizer?.name, "a verified Chozo host"),
     policy: policyText(event, experience),
   };
 }
@@ -131,7 +131,7 @@ const price = (minor: number) => (minor === 0 ? "Free" : `₹${(minor / 100).toL
 export interface Site {
   /** "https://experience-os-staging.web.app" */
   origin: string;
-  /** Where "Get PULSE" goes when the app isn't installed. */
+  /** Where "Get Chozo" goes when the app isn't installed. */
   storeUrl: string;
   androidPackage: string;
 }
@@ -142,11 +142,11 @@ export function renderEventPage(view: PageView, site: Site): { status: number; h
     return {
       status: 404,
       html: page(site, {
-        title: "This experience isn’t available · PULSE",
-        description: "It may have been cancelled or isn’t listed yet. See what else is on near you on PULSE.",
+        title: "This experience isn’t available · Chozo",
+        description: "It may have been cancelled or isn’t listed yet. See what else is on near you on Chozo.",
         url: site.origin,
         image: `${site.origin}/og/social.png`,
-        body: `<main class="empty"><p class="eyebrow">PULSE</p><h1>This experience isn’t available</h1>
+        body: `<main class="empty"><p class="eyebrow">Chozo</p><h1>This experience isn’t available</h1>
 <p class="muted">It may have been cancelled or isn’t listed yet.</p>
 <a class="cta" href="${e(site.storeUrl)}">See what’s on near you</a></main>`,
       }),
@@ -158,7 +158,7 @@ export function renderEventPage(view: PageView, site: Site): { status: number; h
   const spots = view.spotsLeft === 0 ? "Sold out" : view.spotsLeft === 1 ? "1 spot left" : `${view.spotsLeft} spots left`;
   const facts = [when(view.startsAtMs), place, price(view.priceMinor), view.kind === "open" ? spots : ""].filter(Boolean);
   const description = view.kind === "happened"
-    ? `This one has happened — see what’s on next in ${view.city || "your city"} on PULSE.`
+    ? `This one has happened — see what’s on next in ${view.city || "your city"} on Chozo.`
     : `${facts.join(" · ")}. Hosted by ${view.hostName}.`;
   const intent = `intent://${new URL(site.origin).host}/e/${view.id}#Intent;scheme=https;package=${site.androidPackage};S.browser_fallback_url=${encodeURIComponent(site.storeUrl)};end`;
   const jsonLd = {
@@ -176,7 +176,7 @@ export function renderEventPage(view: PageView, site: Site): { status: number; h
     image: `${site.origin}/og/${view.category}.png`,
   };
   const body = `<header class="cover" style="--c:${cat.color}">
-  <a class="brand" href="${e(site.origin)}" aria-label="PULSE">PULSE</a>
+  <a class="brand" href="${e(site.origin)}" aria-label="Chozo">Chozo</a>
   <span class="chip">${e(cat.label)}</span>
 </header>
 <main>
@@ -192,7 +192,7 @@ export function renderEventPage(view: PageView, site: Site): { status: number; h
   </dl>
   <p class="policy">${e(view.policy)}</p>
   <div class="actions">
-    <a class="cta" href="${e(intent)}">${view.kind === "open" ? "Join on PULSE" : "Open PULSE"}</a>
+    <a class="cta" href="${e(intent)}">${view.kind === "open" ? "Join on Chozo" : "Open Chozo"}</a>
     <a class="ghost" href="${e(site.storeUrl)}">Get the app</a>
   </div>
   <p class="privacy">You join under an alias. Your number is never shown to anyone.</p>
@@ -218,7 +218,7 @@ function page(site: Site, p: { title: string; description: string; url: string; 
 <title>${e(p.title)}</title>
 <meta name="description" content="${e(p.description)}">
 <link rel="canonical" href="${e(p.url)}">
-<meta property="og:type" content="website"><meta property="og:site_name" content="PULSE">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Chozo">
 <meta property="og:title" content="${e(p.title)}"><meta property="og:description" content="${e(p.description)}">
 <meta property="og:url" content="${e(p.url)}"><meta property="og:image" content="${e(p.image)}">
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">

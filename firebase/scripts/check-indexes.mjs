@@ -13,7 +13,7 @@
  *
  * It does three things:
  *  1. QUERIES (below) is the declared inventory of every query in the backend
- *     (firebase/functions/src, firebase/scripts), the PULSE Flutter app
+ *     (firebase/functions/src, firebase/scripts), the Chozo Flutter app
  *     (lib/src/data/firebase) and the operations console (apps/operations-web/lib),
  *     with source references. Each entry that needs a composite index must be
  *     served by an index in firestore.indexes.json, or the check fails.
@@ -124,7 +124,7 @@ export const QUERIES = [
   Q("R08", "backend", "userNotifications", [], "createdAt", [], ["firebase/functions/src/platform/retention.ts", `userNotifications).where("createdAt", "<"`]),
   Q("S01", "script", "users", ["roleId"], null, [], ["firebase/scripts/bootstrap-platform-owner.mjs", `where("roleId"`]),
 
-  // ------------------------------------------------------------ PULSE app
+  // ------------------------------------------------------------ Chozo app
   Q("P41", "pulse", "eventWaitlist", ["uid"], null, [], ["lib/src/data/repositories/event_waitlist_repository.dart", `.collection('eventWaitlist')`]),
   Q("P42", "pulse", "commercialAgreements", ["orgId", "status"], null, [], ["lib/src/data/firebase/firebase_host_verification_repository.dart", `.collection('commercialAgreements')`]),
   Q("P40", "pulse", "supportRequests", ["uid"], null, [["updatedAt", "desc"]], ["lib/src/data/repositories/support_repository.dart", `.collection('supportRequests')`]),
@@ -436,7 +436,7 @@ const sources = [
   ...walk(join(ROOT, "apps/operations-web/lib"), [".ts", ".tsx"]).map((f) => [f, false, ROOT]),
   ...walk(join(PULSE_DIR, "lib/src/data"), [".dart"]).map((f) => [f, true, PULSE_DIR]),
 ];
-if (!existsSync(join(PULSE_DIR, "lib/src/data"))) warnings.push(`PULSE app not found at ${PULSE_DIR} (set PULSE_DIR); its queries were checked from the table only`);
+if (!existsSync(join(PULSE_DIR, "lib/src/data"))) warnings.push(`Chozo app not found at ${PULSE_DIR} (set PULSE_DIR); its queries were checked from the table only`);
 let discovered = 0;
 for (const [file, dart, base] of sources) {
   const { found, unresolved } = discover(file, dart);

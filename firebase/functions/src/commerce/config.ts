@@ -27,7 +27,7 @@ export const RATE_LIMITS = {
    * Cancellation quotes (read-only). Generous: the app re-quotes whenever the
    * cancel sheet opens or refreshes. listEventAttendees has NO limit on
    * purpose: it is permission-gated (`attendees.view`), bounded per event, and
-   * the PULSE host workspace fans out one call per event on every refresh, so
+   * the Chozo host workspace fans out one call per event on every refresh, so
    * a per-uid budget locked hosts out and a shared bucket doc serialised the
    * parallel calls.
    */

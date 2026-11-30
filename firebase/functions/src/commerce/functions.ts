@@ -333,7 +333,7 @@ export const applyScheduledCharges = functions
 
 const PAYOUT: SecretName[] = [SECRET_NAMES.payoutEncryptionKey];
 
-/** PULSE, organizer owner: where settlements are paid. Back to pending verification on every change. */
+/** Chozo, organizer owner: where settlements are paid. Back to pending verification on every change. */
 export const setPayoutAccount = callable(async (data, context) => {
   const uid = requirePhoneUser(context).uid;
   await consumeRateLimit({

@@ -1,5 +1,5 @@
 /**
- * The cities PULSE serves (`appConfig/cities`, written by setServiceCities in
+ * The cities Chozo serves (`appConfig/cities`, written by setServiceCities in
  * firebase/functions/src/platform/serviceCities.ts). The app's city pickers
  * show only active cities, and the server refuses event venues and trip
  * starting cities outside them. The server owns the canonical city key

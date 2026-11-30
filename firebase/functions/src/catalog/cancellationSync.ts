@@ -1,5 +1,5 @@
 /**
- * When PULSE approves an experience revision that changes its cancellation
+ * When Chozo approves an experience revision that changes its cancellation
  * rules, the experience's upcoming events take the new rules, so NEW bookings
  * follow what the organizer set (docs/CANCELLATION_POLICY_CONTRACT.md: "later
  * edits by the organizer apply to new bookings only").

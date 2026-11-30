@@ -1,5 +1,5 @@
 /**
- * Trip drafts and review (organizer → PULSE operations → live).
+ * Trip drafts and review (organizer → Chozo operations → live).
  *
  * Lifecycle of `tripDrafts/{hostTripId}`:
  *   draft ⇄ in-review → live | changes-requested | rejected
@@ -65,7 +65,7 @@ export async function saveTripDraftCommand(uid: string, data: unknown) {
     const org = await tx.get(organizerRef(orgId));
     if (!org.exists) throw notFoundHere("organizer");
     if (org.data()!.status === "blocked") {
-      throw precondition("This organizer is blocked and can't change listings.", "Contact PULSE support.");
+      throw precondition("This organizer is blocked and can't change listings.", "Contact Chozo support.");
     }
     const ref = draftRef(hostTripId);
     const snap = await tx.get(ref);
@@ -165,7 +165,7 @@ export async function submitTripCommand(uid: string, data: unknown) {
     if (!EDITABLE.has(cur.status)) throw precondition("This trip was already submitted.", undefined, { status: cur.status });
     const org = await tx.get(organizerRef(orgId));
     if (!org.exists || org.data()!.status !== "active") {
-      throw precondition("Your organizer account must be active to submit trips.", "Contact PULSE support.");
+      throw precondition("Your organizer account must be active to submit trips.", "Contact Chozo support.");
     }
     const draft = parseTripDraft(cur.draft);
     if (draft.startCity.trim().length >= 2) await assertServedCity(tx, draft.startCity);

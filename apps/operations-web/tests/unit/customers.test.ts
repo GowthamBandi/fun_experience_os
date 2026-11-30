@@ -62,8 +62,8 @@ describe("users", () => {
   });
   it("names the customer or falls back like the app does", () => {
     expect(customerName("  Diya ")).toBe("Diya");
-    expect(customerName(null)).toBe("PULSE member");
-    expect(customerName("")).toBe("PULSE member");
+    expect(customerName(null)).toBe("Chozo member");
+    expect(customerName("")).toBe("Chozo member");
   });
   it("shows no status badge when the doc records none", () => {
     expect(userStatusBadge(undefined)).toBeNull();

@@ -1,7 +1,7 @@
 /**
  * Organizer payout accounts (bank account or UPI ID).
  *
- * No payments partner verifies accounts yet, so PULSE operations verify them
+ * No payments partner verifies accounts yet, so Chozo operations verify them
  * by hand. The design keeps the full number out of every client path:
  * - `payoutAccounts/{orgId}`: the masked projection + verification state. The
  *   organizer owner and platform admins can read it (rules).

@@ -1,6 +1,6 @@
 /**
  * Trips end to end against the Firestore emulator: organizer draft → submit →
- * PULSE review → live trip → customer reserve → Razorpay (emulator provider,
+ * Chozo review → live trip → customer reserve → Razorpay (emulator provider,
  * real signatures) → confirm → balance → manifest → cancel / refund, plus the
  * booking rules (seats, room-type beds, cut-off, age, women-only, deposit vs
  * full) and the organizer's live operations.
@@ -39,7 +39,7 @@ async function seedOrg(orgId: string, ownerUid: string, staff: Record<string, st
   }
 }
 
-/** A complete draft, as PULSE's TripDraft.toJson would send it. */
+/** A complete draft, as Chozo's TripDraft.toJson would send it. */
 function draft(hostTripId: string, over: Record<string, unknown> = {}) {
   const day = (title: string, stay: string) => ({
     title, summary: "", activities: [{ time: "9:00 AM", title: "Walk", detail: "", icon: "hiking" }],
@@ -87,7 +87,7 @@ async function liveTrip(over: Record<string, unknown> = {}, commissionBps: numbe
   await seedOrg(orgId, owner, { [`${owner}-lead`]: ["events.operate"] }, commissionBps);
   const hostTripId = uniq("ht");
   await call(trips.saveTripDraft, { requestId: rid(), orgId, hostTripId, draft: draft(hostTripId, over) }, phoneCtx(owner));
-  await call(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.0", requestId: rid(), orgId, hostTripId }, phoneCtx(owner));
+  await call(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId, hostTripId }, phoneCtx(owner));
   const v = (await db().doc(`tripDrafts/${hostTripId}`).get()).data()!.version;
   const r = await call<{ tripId: string; status: string }>(trips.reviewTrip, { requestId: rid(), hostTripId, expectedVersion: v, outcome: "approved", note: "" }, adminCtx("ops-1"));
   expect(r.status).toBe("live");
@@ -143,7 +143,7 @@ describe("organizer drafts and review", () => {
     await seedOrg(orgId, owner);
     const hostTripId = uniq("ht");
     await call(trips.saveTripDraft, { requestId: rid(), orgId, hostTripId, draft: { title: "Half" } }, phoneCtx(owner));
-    const e = await callErr(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.0", requestId: rid(), orgId, hostTripId }, phoneCtx(owner));
+    const e = await callErr(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId, hostTripId }, phoneCtx(owner));
     expect(e.code).toBe("PRECONDITION");
     expect(e.message).toMatch(/Basics/);
   });
@@ -163,7 +163,7 @@ describe("organizer drafts and review", () => {
     await seedOrg(orgId, owner);
     const hostTripId = uniq("ht");
     await call(trips.saveTripDraft, { requestId: rid(), orgId, hostTripId, draft: draft(hostTripId) }, phoneCtx(owner));
-    await call(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.0", requestId: rid(), orgId, hostTripId }, phoneCtx(owner));
+    await call(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId, hostTripId }, phoneCtx(owner));
     const v = (await db().doc(`tripDrafts/${hostTripId}`).get()).data()!.version;
     expect(await callCode(trips.reviewTrip, { requestId: rid(), hostTripId, expectedVersion: v, outcome: "changes-requested", note: "no" }, adminCtx("ops-1"))).toBe("INVALID_INPUT");
     expect(await callCode(trips.reviewTrip, { requestId: rid(), hostTripId, expectedVersion: v - 1, outcome: "rejected", note: "Permits are missing here." }, adminCtx("ops-1"))).toBe("CONFLICT");
@@ -172,7 +172,7 @@ describe("organizer drafts and review", () => {
     expect((await db().doc(`tripDrafts/${hostTripId}`).get()).data()).toMatchObject({ status: "changes-requested", reviewerNote: "Add the exact pickup landmark." });
     // Editable again, and resubmittable.
     await call(trips.saveTripDraft, { requestId: rid(), orgId, hostTripId, draft: draft(hostTripId, { tagline: "Fixed" }) }, phoneCtx(owner));
-    expect((await call(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.0", requestId: rid(), orgId, hostTripId }, phoneCtx(owner))).status).toBe("in-review");
+    expect((await call(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId, hostTripId }, phoneCtx(owner))).status).toBe("in-review");
   });
 
   test("a live trip's revision keeps seat counters and the old version on sale until approved", async () => {
@@ -181,7 +181,7 @@ describe("organizer drafts and review", () => {
     await book(w, cust);
     await call(trips.saveTripDraft, { requestId: rid(), orgId: w.orgId, hostTripId: w.hostTripId, draft: draft(w.hostTripId, { title: "Coorg coffee trails v2" }), forLive: true }, phoneCtx(w.owner));
     expect((await db().doc(`trips/${w.tripId}`).get()).data()!.title).toBe("Coorg coffee trails");
-    await call(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.0", requestId: rid(), orgId: w.orgId, hostTripId: w.hostTripId }, phoneCtx(w.owner));
+    await call(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId: w.orgId, hostTripId: w.hostTripId }, phoneCtx(w.owner));
     const v = (await db().doc(`tripDrafts/${w.hostTripId}`).get()).data()!.version;
     await call(trips.reviewTrip, { requestId: rid(), hostTripId: w.hostTripId, expectedVersion: v, outcome: "approved", note: "" }, adminCtx("ops-1"));
     expect((await db().doc(`trips/${w.tripId}`).get()).data()!.title).toBe("Coorg coffee trails v2");
@@ -194,19 +194,19 @@ describe("service cities", () => {
     await db().doc("appConfig/cities").delete();
   });
 
-  test("a trip must start in a city PULSE serves (no list yet → any city); live revisions too", async () => {
+  test("a trip must start in a city Chozo serves (no list yet → any city); live revisions too", async () => {
     const orgId = uniq("org-trip");
     const owner = uniq("owner");
     await seedOrg(orgId, owner);
     const submit = (hostTripId: string) =>
-      callErr(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.0", requestId: rid(), orgId, hostTripId }, phoneCtx(owner));
+      callErr(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId, hostTripId }, phoneCtx(owner));
     const save = (hostTripId: string, over: Record<string, unknown> = {}, forLive = false) =>
       call(trips.saveTripDraft, { requestId: rid(), orgId, hostTripId, draft: draft(hostTripId, over), forLive }, phoneCtx(owner));
 
     await db().doc("appConfig/cities").delete();
     const free = uniq("ht");
     await save(free, { startCity: "Pune" });
-    expect((await call(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.0", requestId: rid(), orgId, hostTripId: free }, phoneCtx(owner))).status).toBe("in-review");
+    expect((await call(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId, hostTripId: free }, phoneCtx(owner))).status).toBe("in-review");
 
     await db().doc("appConfig/cities").set({
       cities: [
@@ -217,20 +217,20 @@ describe("service cities", () => {
     const pune = uniq("ht");
     await save(pune, { startCity: "Pune" }); // drafts always save
     const e = await submit(pune);
-    expect(e).toMatchObject({ code: "PRECONDITION", message: "PULSE isn't available in Pune yet. Choose one of the cities PULSE serves." });
+    expect(e).toMatchObject({ code: "PRECONDITION", message: "Chozo isn't available in Pune yet. Choose one of the cities Chozo serves." });
     const hyd = uniq("ht");
     await save(hyd, { startCity: "Hyderabad" });
     expect((await submit(hyd)).message).toMatch(/isn't available in Hyderabad yet/);
     const blr = uniq("ht");
     await save(blr, { startCity: "Bangalore" });
-    expect((await call(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.0", requestId: rid(), orgId, hostTripId: blr }, phoneCtx(owner))).status).toBe("in-review");
+    expect((await call(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId, hostTripId: blr }, phoneCtx(owner))).status).toBe("in-review");
   });
 
   test("a live trip's revision can't move its start to an unserved city; the live version stays on sale", async () => {
     const w = await liveTrip();
     await db().doc("appConfig/cities").set({ cities: [{ key: "bengaluru", name: "Bengaluru", state: "Karnataka", active: true }] });
     await call(trips.saveTripDraft, { requestId: rid(), orgId: w.orgId, hostTripId: w.hostTripId, draft: draft(w.hostTripId, { startCity: "Chennai" }), forLive: true }, phoneCtx(w.owner));
-    const e = await callErr(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.0", requestId: rid(), orgId: w.orgId, hostTripId: w.hostTripId }, phoneCtx(w.owner));
+    const e = await callErr(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId: w.orgId, hostTripId: w.hostTripId }, phoneCtx(w.owner));
     expect(e.message).toMatch(/isn't available in Chennai yet/);
     expect((await db().doc(`trips/${w.tripId}`).get()).data()!.status).toBe("live");
   });

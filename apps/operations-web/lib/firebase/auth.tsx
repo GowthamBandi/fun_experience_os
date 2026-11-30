@@ -184,7 +184,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     if (!current) throw new Error("Sign in again to set up your authenticator app.");
     const secret = await TotpMultiFactorGenerator.generateSecret(await multiFactor(current).getSession());
     pendingSecret.current = secret;
-    return { secretKey: secret.secretKey, link: secret.generateQrCodeUrl(current.email ?? "operator", "PULSE Console") };
+    return { secretKey: secret.secretKey, link: secret.generateQrCodeUrl(current.email ?? "operator", "Chozo Console") };
   }, []);
   const finishAuthenticatorSetup = useCallback(async (code: string) => {
     const current = getFirebaseClient().auth.currentUser;

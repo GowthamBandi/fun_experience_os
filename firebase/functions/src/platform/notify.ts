@@ -32,15 +32,15 @@ export type NotificationKind =
   | "payout"
   /** Ops asked for (or rejected) a verification document. */
   | "kyc-document"
-  /** PULSE operations replied to (or resolved) a support request. */
+  /** Chozo operations replied to (or resolved) a support request. */
   | "support-reply"
   /** An organizer the person follows published a new event. */
   | "followed-new-event"
-  /** A message from PULSE sent from the console notification center (sendNotification). */
+  /** A message from Chozo sent from the console notification center (sendNotification). */
   | "admin-message"
-  /** PULSE paused or re-activated the person's account (setAccountStatus). */
+  /** Chozo paused or re-activated the person's account (setAccountStatus). */
   | "account-status"
-  /** PULSE paused, blocked or re-activated an organization the person belongs to. */
+  /** Chozo paused, blocked or re-activated an organization the person belongs to. */
   | "organization-status";
 
 export type NotificationLinkType =

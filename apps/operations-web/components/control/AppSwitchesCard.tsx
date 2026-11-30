@@ -7,7 +7,7 @@ import { setAppConfig } from "@/lib/governance-api";
 import { useLiveDocument } from "@/lib/use-governance";
 
 /**
- * Live switches for the PULSE app: a minimum build (older builds must update)
+ * Live switches for the Chozo app: a minimum build (older builds must update)
  * and a maintenance screen. Every change needs a reason and is audited.
  */
 export function AppSwitchesCard() {
@@ -69,7 +69,7 @@ export function AppSwitchesCard() {
         {maintenance ? (
           <label className="flex flex-col gap-1.5 text-[13px] text-text-2 sm:col-span-2">
             Message people see
-            <input value={message} onChange={(e) => setMessage(e.target.value)} maxLength={300} placeholder="PULSE is getting an upgrade. We'll be back by 6 pm." className="rounded-control border border-line bg-transparent px-3 py-2 text-text" />
+            <input value={message} onChange={(e) => setMessage(e.target.value)} maxLength={300} placeholder="Chozo is getting an upgrade. We'll be back by 6 pm." className="rounded-control border border-line bg-transparent px-3 py-2 text-text" />
           </label>
         ) : null}
         <label className="flex flex-col gap-1.5 text-[13px] text-text-2 sm:col-span-2">

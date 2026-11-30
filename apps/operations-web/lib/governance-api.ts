@@ -57,7 +57,7 @@ export type GovernanceCollection =
   | "auditEvents"
   | "customers"
   | "users"
-  /** users where scope == "platform" (console operator accounts; excludes PULSE customers). */
+  /** users where scope == "platform" (console operator accounts; excludes Chozo customers). */
   | "operators"
   | "refunds"
   | "settlements"
@@ -423,7 +423,7 @@ export async function setAppConfig(input: AppConfig & { reason: string }) {
 
 export interface ServiceCity { key: string; name: string; state: string; active: boolean; lat?: number; lng?: number }
 
-/** The cities PULSE serves (platform/serviceCities.ts): the app's pickers and the server's venue check. */
+/** The cities Chozo serves (platform/serviceCities.ts): the app's pickers and the server's venue check. */
 export async function setServiceCities(input: { cities: Array<{ name: string; state: string; active: boolean; lat?: number; lng?: number }>; reason: string }) {
   return call<{ cities: ServiceCity[] }>(regional(), "setServiceCities", input);
 }

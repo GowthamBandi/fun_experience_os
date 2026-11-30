@@ -20,7 +20,7 @@ export function CancellationPanel({ event }: { event: Record<string, unknown> })
       </div>
       <p className="mt-2.5 text-[13.5px] leading-[1.5] text-text">{v.summary}</p>
       <p className="mt-1.5 text-[12px] leading-[1.45] text-text-3">
-        New bookings agree to these rules; each booking keeps the rules it was made under. If the organizer or PULSE cancels the event, everyone gets a full refund.
+        New bookings agree to these rules; each booking keeps the rules it was made under. If the organizer or Chozo cancels the event, everyone gets a full refund.
       </p>
     </Card>
   );

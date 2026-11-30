@@ -180,7 +180,7 @@ export interface AudienceForm {
 export const EMPTY_AUDIENCE: AudienceForm = { type: "all", cities: [], people: [], orgs: [], platforms: [], minBuild: "", maxBuild: "", exclude: [] };
 
 export const AUDIENCE_META: Record<AudienceType, { label: string; description: string }> = {
-  all: { label: "Everyone", description: "Every signed-in person on PULSE." },
+  all: { label: "Everyone", description: "Every signed-in person on Chozo." },
   customers: { label: "Customers", description: "People who aren't on any organizer team." },
   organizers: { label: "Organizers", description: "Active members of any organization." },
   cities: { label: "Cities", description: "People whose app is set to one of these cities." },
@@ -237,12 +237,12 @@ export function hasFilters(a: Audience): boolean {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** One readable line for an audience: "Everyone on PULSE · Android only · build ≥ 120 · 2 excluded". */
+/** One readable line for an audience: "Everyone on Chozo · Android only · build ≥ 120 · 2 excluded". */
 export function audienceSummary(a: Audience | null | undefined): string {
   if (!a) return "—";
   const parts: string[] = [];
   switch (a.type) {
-    case "all": parts.push("Everyone on PULSE"); break;
+    case "all": parts.push("Everyone on Chozo"); break;
     case "customers": parts.push("Customers"); break;
     case "organizers": parts.push("Organizers"); break;
     case "cities": {
@@ -848,7 +848,7 @@ export function notificationProblems(form: NotificationForm, now: Date): Problem
   if (form.target === "url" && !isHttpsUrl(form.url)) out.push({ field: "url", message: "The web link must start with https://." });
   out.push(...audienceProblems(form.audience));
   const a = toAudience(form.audience);
-  if (a.type === "cities" && hasFilters(a)) out.push({ field: "audience", message: "A city send can't be limited by platform, build or exclusions (PULSE doesn't know who is where)." });
+  if (a.type === "cities" && hasFilters(a)) out.push({ field: "audience", message: "A city send can't be limited by platform, build or exclusions (Chozo doesn't know who is where)." });
   if (form.when === "at") {
     const at = istInputToIso(form.scheduleAt);
     if (!at) out.push({ field: "scheduleAt", message: "Choose when to send it." });

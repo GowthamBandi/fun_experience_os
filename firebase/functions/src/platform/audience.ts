@@ -186,7 +186,7 @@ function infoOf(data: Record<string, unknown> | undefined): PersonInfo {
   return { operator: data?.scope === "platform", platform, build };
 }
 
-/** Platform/build filters against what PULSE knows about the person's app (unknown = no match). */
+/** Platform/build filters against what Chozo knows about the person's app (unknown = no match). */
 function passesDeviceFilters(a: Audience, p: PersonInfo): boolean {
   if (a.platforms?.length && (!p.platform || !a.platforms.includes(p.platform as Platform))) return false;
   if (a.minBuild !== undefined && (p.build === null || p.build < a.minBuild)) return false;
@@ -312,7 +312,7 @@ async function samplePeople(skip: Set<string>, n: number): Promise<string[]> {
   return snap.docs.filter((d) => d.get("scope") !== "platform" && !skip.has(d.id)).slice(0, n).map((d) => d.id);
 }
 
-/** Everyone PULSE could reach: users minus operators minus blocked (count aggregations). */
+/** Everyone Chozo could reach: users minus operators minus blocked (count aggregations). */
 async function everyoneCount(blocked: Set<string>): Promise<number> {
   const [total, operators] = await Promise.all([
     db().collection("users").count().get(),
@@ -321,8 +321,8 @@ async function everyoneCount(blocked: Set<string>): Promise<number> {
   return Math.max(0, total.data().count - operators.data().count - blocked.size);
 }
 
-export const CITY_NOTE = "PULSE doesn't store where people are: the phone decides the city, so this counts everyone — the most it can reach.";
-export const DEVICE_NOTE = "Counts only people whose app has told PULSE its platform and build (it does when the app opens). Announcements also reach others whose phone matches.";
+export const CITY_NOTE = "Chozo doesn't store where people are: the phone decides the city, so this counts everyone — the most it can reach.";
+export const DEVICE_NOTE = "Counts only people whose app has told Chozo its platform and build (it does when the app opens). Announcements also reach others whose phone matches.";
 
 /** previewAudience: how many people an audience reaches, with a split and a sample. */
 export async function estimateAudience(a: Audience): Promise<AudiencePreview> {

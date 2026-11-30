@@ -38,7 +38,7 @@ matching preset everywhere (server and app). New writes store both
 (or "custom").
 
 ## Rules that don't change
-- If the ORGANIZER (or PULSE) cancels the event/date, customers always get a full refund.
+- If the ORGANIZER (or Chozo) cancels the event/date, customers always get a full refund.
 - Free bookings: no money, but `allowed` and `cutoffHours` still decide whether they can cancel (freeing the spot).
 - The policy a customer agreed to is frozen on their booking at reservation (`booking.cancellation`); later edits by the organizer apply to new bookings only.
 - Trips keep their own refund tiers (day-based) — out of scope here unless trivial.
@@ -76,7 +76,7 @@ Code: `firebase/functions/src/commerce/cancellation.ts` (pure rules, reading, pl
   Old one-word input: `"custom"` alone → "Set the custom cancellation rules."; anything else unknown →
   "Cancellation policy is not supported."
 - **Refusals** (quoteCancellation AND cancelBooking, `PRECONDITION`, nextStep "If something has gone
-  wrong, contact PULSE support."): not allowed → the message above, `facts: { reason: "not-allowed" }`;
+  wrong, contact Chozo support."): not allowed → the message above, `facts: { reason: "not-allowed" }`;
   cut-off → "Cancelling closed {N} before the start." with N as in plain words below (24 → "24 hours",
   168 → "7 days"), `facts: { reason: "cutoff", cutoffHours }`. An unpaid hold (`status: "held"`) is
   always released, whatever the rules. Free bookings: same refusals; allowed → quote
@@ -87,7 +87,7 @@ Code: `firebase/functions/src/commerce/cancellation.ts` (pure rules, reading, pl
 - **Events.** `saveEvent` copies the experience's rules (`cancellation` + `cancellationPolicy`);
   `submitEvent` re-checks and copies them again (the experience may have changed since the draft).
   The event page shows the event's rules, else the experience's, else strict.
-- **Extension (not in the original contract): approved revisions reach upcoming events.** When PULSE
+- **Extension (not in the original contract): approved revisions reach upcoming events.** When Chozo
   approves an experience revision whose rules differ, its events in draft / changes-requested /
   submitted / approved / published that haven't started take the new rules (so new bookings follow
   the organizer's edit, and the app's event-first display shows it). Before an event moves, its live

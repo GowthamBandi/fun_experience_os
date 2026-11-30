@@ -177,7 +177,7 @@ function View({ uid, onRetry }: { uid: string; onRetry: () => void }) {
           <Empty
             emoji="🔎"
             title="Customer not found"
-            body={`There's no PULSE account with the ID ${uid}. It may have been removed, or the link is wrong.`}
+            body={`There's no Chozo account with the ID ${uid}. It may have been removed, or the link is wrong.`}
             action={<Link href="/customers" className="focus-ring inline-flex h-10 items-center rounded-[14px] border border-line bg-surface-high px-4 text-[13px] font-semibold text-text hover:bg-surface-top">Back to customers</Link>}
           />
         </Card>
@@ -265,7 +265,7 @@ function View({ uid, onRetry }: { uid: string; onRetry: () => void }) {
               </ul>
               {profile.error ? (
                 <p role="status" className="mt-3 text-[12px] text-warn">
-                  Public profile couldn&apos;t load, so the name shows “PULSE member”. {profile.error}
+                  Public profile couldn&apos;t load, so the name shows “Chozo member”. {profile.error}
                 </p>
               ) : null}
               {bio ? <p className="mt-4 max-w-2xl text-[14px] leading-[1.55] text-text-2">{bio}</p> : null}

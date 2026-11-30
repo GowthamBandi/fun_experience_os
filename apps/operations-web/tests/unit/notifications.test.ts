@@ -57,7 +57,7 @@ import { buildEntityStatusPayload } from "@/lib/console/actions";
 const NOW = new Date("2026-11-24T06:30:00.000Z"); // 12:00 IST
 const hours = (h: number) => new Date(NOW.getTime() + h * 3_600_000);
 const aud = (over: Partial<AudienceForm> = {}): AudienceForm => ({ ...EMPTY_AUDIENCE, ...over });
-const ann = (over: Partial<AnnouncementForm> = {}): AnnouncementForm => ({ ...EMPTY_ANNOUNCEMENT, title: "Welcome to PULSE", ...over });
+const ann = (over: Partial<AnnouncementForm> = {}): AnnouncementForm => ({ ...EMPTY_ANNOUNCEMENT, title: "Welcome to Chozo", ...over });
 const ntf = (over: Partial<NotificationForm> = {}): NotificationForm => ({ ...EMPTY_NOTIFICATION, title: "New this weekend", body: "Twelve new experiences near you.", reason: "Weekend promo", ...over });
 const fields = (ps: Array<{ field: string }>) => ps.map((p) => p.field);
 
@@ -99,7 +99,7 @@ describe("audience → server object", () => {
 
 describe("audience summary", () => {
   it("reads each audience type", () => {
-    expect(audienceSummary({ type: "all" })).toBe("Everyone on PULSE");
+    expect(audienceSummary({ type: "all" })).toBe("Everyone on Chozo");
     expect(audienceSummary({ type: "customers" })).toBe("Customers");
     expect(audienceSummary({ type: "organizers" })).toBe("Organizers");
     expect(audienceSummary({ type: "cities", cities: ["Hyderabad", "Pune"] })).toBe("People in Hyderabad, Pune");
@@ -110,7 +110,7 @@ describe("audience summary", () => {
     expect(audienceSummary(null)).toBe("—");
   });
   it("appends filters", () => {
-    expect(audienceSummary({ type: "all", platforms: ["android"], minBuild: 120, excludeUids: ["a", "b"] })).toBe("Everyone on PULSE · Android only · build ≥ 120 · 2 excluded");
+    expect(audienceSummary({ type: "all", platforms: ["android"], minBuild: 120, excludeUids: ["a", "b"] })).toBe("Everyone on Chozo · Android only · build ≥ 120 · 2 excluded");
     expect(audienceSummary({ type: "customers", platforms: ["ios"], minBuild: 100, maxBuild: 140 })).toBe("Customers · iPhone only · builds 100–140");
     expect(audienceSummary({ type: "customers", maxBuild: 9 })).toBe("Customers · build ≤ 9");
     expect(audienceSummary({ type: "customers", minBuild: 9, maxBuild: 9 })).toBe("Customers · build 9");
@@ -207,7 +207,7 @@ describe("announcement validation", () => {
     expect(p).toEqual({
       requestId: "req-12345678",
       id: "ann1",
-      title: "Welcome to PULSE",
+      title: "Welcome to Chozo",
       body: "",
       format: "modal",
       tone: "promo",
@@ -257,7 +257,7 @@ describe("format preview mapping", () => {
   });
   it("preview model reflects format, tone, buttons and closing", () => {
     const m = previewModel(ann({ format: "modal", tone: "promo", body: " Hello ", primaryCta: { ...EMPTY_CTA, label: "Explore" }, secondaryCta: { ...EMPTY_CTA, label: "Later" }, requireAck: true }));
-    expect(m).toMatchObject({ placement: "center", popup: true, title: "Welcome to PULSE", body: "Hello", primary: "Explore", secondary: "Later", showClose: true, showAck: true, primaryHint: "Closes the message" });
+    expect(m).toMatchObject({ placement: "center", popup: true, title: "Welcome to Chozo", body: "Hello", primary: "Explore", secondary: "Later", showClose: true, showAck: true, primaryHint: "Closes the message" });
     expect(m.tone.accent).toBe(TONE_META.promo.accent);
     expect(previewModel(ann({ format: "inbox", requireAck: true })).showAck).toBe(false);
     expect(previewModel(ann({ format: "inbox" })).showClose).toBe(false);

@@ -70,7 +70,7 @@ function toRow(id: string, r: Raw): Row {
 /**
  * Support inbox: help requests and problem reports from customers and
  * organizers (backend: support/requests.ts). High-priority (safety) reports
- * sort first; every reply notifies the person in the PULSE app.
+ * sort first; every reply notifies the person in the Chozo app.
  */
 export function SupportView() {
   const { consoleRole } = useAdminSession();
@@ -119,7 +119,7 @@ export function SupportView() {
     try {
       await respondSupportRequest({ requestId: newRequestId("support"), id: current.id, message, status });
       setReply("");
-      toast.show({ tone: "ok", title: message ? "Reply sent" : `Marked ${STATUS[status].label.toLowerCase()}`, body: "The person is notified in the PULSE app." });
+      toast.show({ tone: "ok", title: message ? "Reply sent" : `Marked ${STATUS[status].label.toLowerCase()}`, body: "The person is notified in the Chozo app." });
     } catch (e) {
       toast.show({ tone: "err", title: "That didn’t go through", body: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -154,7 +154,7 @@ export function SupportView() {
         <div className="grid gap-5 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
           <Card className="p-2" data-testid="support-list">
             {shown.length === 0 ? (
-              <Empty emoji="💬" title="Nothing here" body="Requests people send from the PULSE app show up here." />
+              <Empty emoji="💬" title="Nothing here" body="Requests people send from the Chozo app show up here." />
             ) : (
               <ul className="flex flex-col">
                 {shown.map((r) => {
@@ -226,7 +226,7 @@ export function SupportView() {
                       )}
                     >
                       <p className="whitespace-pre-wrap">{m.body}</p>
-                      <p className="mt-1 text-[11px] text-text-3">{m.from === "pulse" ? (m.auto ? "PULSE · automatic acknowledgement" : "PULSE") : "Them"} · {formatDateTime(m.at)}</p>
+                      <p className="mt-1 text-[11px] text-text-3">{m.from === "pulse" ? (m.auto ? "Chozo · automatic acknowledgement" : "Chozo") : "Them"} · {formatDateTime(m.at)}</p>
                     </li>
                   ))}
                 </ol>

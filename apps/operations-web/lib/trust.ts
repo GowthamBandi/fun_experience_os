@@ -8,7 +8,7 @@
  * status, statusReason and updatedAt (governance/service.ts). "critical" is read defensively.
  *
  * reviews (catalog/reviews.ts): `{eventId}__{uid}` with eventId, experienceId, orgId,
- * authorUid, authorName (display name or "PULSE member"), rating 1–5, comment, status
+ * authorUid, authorName (display name or "Chozo member"), rating 1–5, comment, status
  * "published" | "hidden", version, createdAt, updatedAt, moderation { by, reason, at } | null.
  * Trip reviews (submitTripReview) share the collection: `{departureId}__{uid}` with
  * kind "trip", tripId, departureId, title (the trip's) and no eventId / experienceId.
@@ -358,5 +358,5 @@ export interface ModerationAction {
 export function moderationAction(status: string | null): ModerationAction {
   return status === "hidden"
     ? { status: "published", label: "Publish", consequence: "Makes the review visible again and restores it to the organizer's and the experience's or trip's rating aggregates.", tone: "volt" }
-    : { status: "hidden", label: "Hide", consequence: "Removes the review from PULSE and from the organizer's and the experience's or trip's rating aggregates.", tone: "danger" };
+    : { status: "hidden", label: "Hide", consequence: "Removes the review from Chozo and from the organizer's and the experience's or trip's rating aggregates.", tone: "danger" };
 }

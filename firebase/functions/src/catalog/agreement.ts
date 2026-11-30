@@ -7,7 +7,7 @@ import type { Timestamp } from "../platform/firestore";
  * Bump the version whenever the text changes: older app builds then can't
  * submit until they show the new text.
  */
-export const ORGANIZER_AGREEMENT_VERSION = "ORG-EVENT-1.0";
+export const ORGANIZER_AGREEMENT_VERSION = "ORG-EVENT-1.1";
 
 export interface AgreementAcceptance {
   version: string;

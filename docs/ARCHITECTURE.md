@@ -8,7 +8,7 @@ Documents marked **OBSOLETE** describe earlier models; ignore them for current b
 ## 1. System
 
 ```
- PULSE (Flutter, one app)              Operations Console (Next.js)
+ Chozo (Flutter, one app)              Operations Console (Next.js)
  customers · organizers · staff        Super Admins · auditors
    phone + OTP (Firebase Auth)           email + password + custom claims
           │  callables (asia-south1)          │  callables (us-central1 legacy, asia-south1 new)
@@ -17,7 +17,7 @@ Documents marked **OBSOLETE** describe earlier models; ignore them for current b
  │ Cloud Functions: identity · catalog · commerce · governance · schedules · webhooks   │
  │ Firestore (rules: least privilege, no client writes of authority)                    │
  │ Storage (KYC private, org media, avatars)                                            │
- │ Auth (phone for PULSE, email for console)       App Check on every callable          │
+ │ Auth (phone for Chozo, email for console)       App Check on every callable          │
  └──────────────────────────────────────────────────────────────────────────────────────┘
           │                                   ▲
           ▼ orders / refunds                   │ signed webhooks
@@ -28,14 +28,14 @@ Documents marked **OBSOLETE** describe earlier models; ignore them for current b
 
 | Capability | Owner | Where |
 | --- | --- | --- |
-| Discover, book, pay, attend, review | Customer | PULSE |
-| Create experiences, schedule events, publish (after approval), staff, event day (check-in, teams, safety), earnings | Organizer (owner + permitted staff) | PULSE → Organizer Command Center |
+| Discover, book, pay, attend, review | Customer | Chozo |
+| Create experiences, schedule events, publish (after approval), staff, event day (check-in, teams, safety), earnings | Organizer (owner + permitted staff) | Chozo → Organizer Command Center |
 | Approve organizers, experiences, events; risk; refund exceptions; settlements; commercials; policy; audit; emergency cancellation | Super Admin | Operations Console |
 | Capacity, money, tickets, permissions, reviews | **Server only** | Cloud Functions |
 
 ## 3. Identity and access (ADR-0004)
 
-- **One identity per person.** Phone + OTP in PULSE.
+- **One identity per person.** Phone + OTP in Chozo.
 - **Profile completion** is required before booking:
   - public online name and bio;
   - private birth date and gender, used for eligibility only and never shown.
@@ -44,7 +44,7 @@ Documents marked **OBSOLETE** describe earlier models; ignore them for current b
   2. an `organizer-kyc` case is created;
   3. Super Admin approves;
   4. a one-time **Organizer Code** is issued (only its hash is stored);
-  5. the organizer redeems it in PULSE, which creates an owner membership.
+  5. the organizer redeems it in Chozo, which creates an owner membership.
 - **Staff:**
   1. an owner or manager invites a phone with permissions (WHAT) and event scope (WHERE);
   2. a one-time **Staff Access Code** is issued;
@@ -130,7 +130,7 @@ One ticket per spot. The QR payload is `PX1.<ticketId>.<HMAC>`.
 
 ### Notifications
 - The server writes `userNotifications/{kind:entity:recipient}`. The id is the dedupe key, so replays never notify twice.
-- PULSE shows the in-app inbox live.
+- Chozo shows the in-app inbox live.
 - Push goes through FCM once device tokens and APNs/FCM credentials are configured. This is an external activation step.
 
 ## 6. Security model
@@ -148,11 +148,11 @@ One ticket per spot. The QR payload is `PX1.<ticketId>.<HMAC>`.
 ## 7. Environments
 See `docs/runbooks/ENVIRONMENTS_AND_DEPLOYMENT.md`.
 
-| Environment | Firebase project | PULSE build |
+| Environment | Firebase project | Chozo build |
 | --- | --- | --- |
 | demo | none | `PULSE_ENV=demo` |
 | emulator | `demo-experience-os` (emulators only) | `PULSE_ENV=emulator` |
 | staging | a project whose id contains `staging`, `dev` or `test` | `PULSE_ENV=staging` + dart-defines |
 | production | the production project (not yet created) | `PULSE_ENV=production` + dart-defines |
 
-PULSE refuses a production build that points at a demo or staging-looking project, and vice versa. The console refuses `demo-*` projects in production builds.
+Chozo refuses a production build that points at a demo or staging-looking project, and vice versa. The console refuses `demo-*` projects in production builds.

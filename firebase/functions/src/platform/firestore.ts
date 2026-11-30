@@ -92,7 +92,7 @@ export const COLLECTIONS = {
   experiences: "experiences",
   tickets: "tickets",
   paymentEvents: "paymentEvents",
-  /** One doc per Razorpay payment id: the single PULSE payment it settled. */
+  /** One doc per Razorpay payment id: the single Chozo payment it settled. */
   providerPayments: "providerPayments",
   ledgerEntries: "ledgerEntries",
   settlements: "settlements",

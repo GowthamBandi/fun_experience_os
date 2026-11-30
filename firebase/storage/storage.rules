@@ -53,7 +53,7 @@ service firebase.storage {
       allow update: if false;
     }
 
-    // Category covers uploaded by PULSE operations in the super admin.
+    // Category covers uploaded by Chozo operations in the super admin.
     match /categoryMedia/{fileName} {
       allow read: if true;
       allow create: if isAdmin() && resource == null

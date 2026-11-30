@@ -1,8 +1,16 @@
-# PULSE backend + super admin console — handoff (read this first)
+# Chozo backend + super admin console — handoff (read this first)
 
 Last updated 18 Nov 2026. The Flutter app lives in
 [GowthamBandi/exprerience_os](https://github.com/GowthamBandi/exprerience_os) — read its `HANDOFF.md`
 first (product overview, how to run the app, legal pages). Work on `main` in both repos.
+
+## Renamed: PULSE → Chozo (30 Nov 2026, branch `claude/rename-chozo`)
+
+User-facing text, push titles, error hints, console title, logo (the "C" mark) and the policy
+list say Chozo. The Organizer Event Agreement is now `ORG-EVENT-1.1` (the brand is in its text):
+deploy these functions together with the matching app build. Code names (`components/pulse`,
+`ease-pulse`, `PULSE_ENV`, `@pulse.test` seed logins, `from: "pulse"` in stored support messages)
+stay on purpose. Details in the app repo's `HANDOFF.md`.
 
 ## Where work stopped (27 Nov 2026)
 

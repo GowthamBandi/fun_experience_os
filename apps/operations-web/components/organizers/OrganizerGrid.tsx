@@ -52,7 +52,7 @@ export function OrganizerGrid() {
             ) : null}
           </>
         }
-        subtitle="Every approved host on PULSE. Open one for its money, team, events and audit trail."
+        subtitle="Every approved host on Chozo. Open one for its money, team, events and audit trail."
       />
 
       <div className="flex flex-wrap items-center gap-3">

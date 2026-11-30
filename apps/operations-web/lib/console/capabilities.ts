@@ -42,7 +42,7 @@ export type Capability =
   | "payouts.reveal"
   /** Notification center: announcements, notifications, templates, audience previews (docs/NOTIFICATION_CENTER_CONTRACT.md). */
   | "announcements.manage"
-  /** setAccountStatus: pause / block / re-activate a PULSE person. */
+  /** setAccountStatus: pause / block / re-activate a Chozo person. */
   | "accounts.moderate";
 
 const MATRIX: Record<ConsoleRole, readonly Capability[]> = {
@@ -219,7 +219,7 @@ export type SessionGate =
   | { state: "disabled"; role: ConsoleRole | null }
   /** Verified, active, but no console role claim at all. */
   | { state: "no-role"; role: null }
-  /** Verified, active, with a role claim the console does not support (e.g. a PULSE customer). */
+  /** Verified, active, with a role claim the console does not support (e.g. a Chozo customer). */
   | { state: "unsupported-role"; role: null; rawRole: string };
 
 /**

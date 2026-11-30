@@ -277,7 +277,7 @@ export function SendNotificationView() {
           audience.type === "all" || audience.type === "customers" ? (
             <p className="flex items-start gap-2 rounded-control border border-[rgba(255,184,77,0.3)] bg-[rgba(255,184,77,0.08)] px-3.5 py-3 text-[13px] leading-5 text-[#FFD9A0]">
               <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
-              This reaches {audience.type === "all" ? "everyone on PULSE" : "every customer"}. Double-check the text.
+              This reaches {audience.type === "all" ? "everyone on Chozo" : "every customer"}. Double-check the text.
             </p>
           ) : undefined
         }

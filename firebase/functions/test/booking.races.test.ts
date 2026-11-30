@@ -285,7 +285,7 @@ async function liveTrip(seats = 4) {
     languages: ["English"], certifications: [], seed: 3,
   };
   await call(trips.saveTripDraft, { requestId: rid(), orgId, hostTripId, draft }, phoneCtx(owner));
-  await call(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.0", requestId: rid(), orgId, hostTripId }, phoneCtx(owner));
+  await call(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId, hostTripId }, phoneCtx(owner));
   const v = (await db().doc(`tripDrafts/${hostTripId}`).get()).data()!.version;
   const r = await call<{ tripId: string }>(trips.reviewTrip, { requestId: rid(), hostTripId, expectedVersion: v, outcome: "approved", note: "" }, adminCtx("ops-1"));
   return { tripId: r.tripId, d1: `${hostTripId}-d1` };

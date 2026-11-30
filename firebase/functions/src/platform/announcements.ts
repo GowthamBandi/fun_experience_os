@@ -1,6 +1,6 @@
 /**
  * In-app announcements (docs/NOTIFICATION_CENTER_CONTRACT.md §1 and §5):
- * popups, banners and inbox items PULSE shows when people open the app.
+ * popups, banners and inbox items Chozo shows when people open the app.
  *
  *   announcements/{id}                    server-written; admins read (console)
  *   announcements/{id}/daily/{YYYY-MM-DD} per-IST-day counters (server-only)
@@ -192,7 +192,7 @@ export const storedFields = (data: DocumentData) => parseAnnouncementFields(data
 function pushContent(id: string, f: Pick<AnnouncementFields, "title" | "body" | "imageUrl">): PushContent {
   return {
     title: f.title.slice(0, 65),
-    body: (f.body || "Open PULSE to see it.").slice(0, 240),
+    body: (f.body || "Open Chozo to see it.").slice(0, 240),
     imageUrl: f.imageUrl,
     data: { kind: "announcement", announcementId: id, route: "explore" },
   };

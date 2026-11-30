@@ -3,7 +3,7 @@ import { DomainError, notAuthenticated } from "./errors";
 import { assertCustomerActionAllowed, blockedError } from "./accountStatus";
 
 /**
- * A signed-in PULSE person (customer, organizer or staff — one identity).
+ * A signed-in Chozo person (customer, organizer or staff — one identity).
  * Organizer/staff authority is NOT carried here; it is resolved from
  * `memberships` per request (ADR-0004), so revocation is immediate.
  */
@@ -20,7 +20,7 @@ export function requireUser(context: CallableContext): UserActor {
   const token = context.auth.token as Record<string, unknown>;
   if (token.disabled === true) {
     throw new DomainError("NOT_PERMITTED", "This account is suspended.", {
-      nextStep: "Contact PULSE support if you think this is a mistake.",
+      nextStep: "Contact Chozo support if you think this is a mistake.",
     });
   }
   // setAccountStatus "blocked" (platform/accountStatus.ts); the status doc is
@@ -36,7 +36,7 @@ export function requirePhoneUser(context: CallableContext): UserActor & { phone:
   const actor = requireUser(context);
   if (!actor.phone) {
     throw new DomainError("NOT_PERMITTED", "Sign in with your mobile number to continue.", {
-      nextStep: "Use phone sign-in in the PULSE app.",
+      nextStep: "Use phone sign-in in the Chozo app.",
     });
   }
   return actor as UserActor & { phone: string };

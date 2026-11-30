@@ -1,5 +1,5 @@
 /**
- * Account status (docs/NOTIFICATION_CENTER_CONTRACT.md §3 and §5): PULSE can
+ * Account status (docs/NOTIFICATION_CENTER_CONTRACT.md §3 and §5): Chozo can
  * pause or block a person. This module is the ONE place the status is read
  * and enforced; the console callable lives in platform/accountControls.ts.
  *
@@ -77,7 +77,7 @@ export function pausedError(s: Pick<EffectiveAccountStatus, "until" | "messageTo
   const until = s.until ? ` until ${istUntilLabel(s.until)}` : "";
   const message = `Your account is paused${until}.${s.messageToUser ? ` ${s.messageToUser}` : ""}`;
   return new DomainError("ACCOUNT_PAUSED", message, {
-    nextStep: "You can still look around and contact PULSE support.",
+    nextStep: "You can still look around and contact Chozo support.",
     facts: { accountStatus: "paused", ...(s.until ? { until: s.until.toDate().toISOString() } : {}) },
     detail: { accountStatus: "paused" },
   });
@@ -86,7 +86,7 @@ export function pausedError(s: Pick<EffectiveAccountStatus, "until" | "messageTo
 /** permission-denied with `details.code` = "ACCOUNT_BLOCKED". */
 export function blockedError(): DomainError {
   return new DomainError("ACCOUNT_BLOCKED", "This account is suspended.", {
-    nextStep: "Contact PULSE support if you think this is a mistake.",
+    nextStep: "Contact Chozo support if you think this is a mistake.",
     facts: { accountStatus: "blocked" },
     detail: { accountStatus: "blocked" },
   });

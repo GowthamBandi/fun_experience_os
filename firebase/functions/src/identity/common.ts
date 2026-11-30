@@ -1,5 +1,5 @@
 /**
- * Shared identity plumbing: idempotency receipts for PULSE commands, access
+ * Shared identity plumbing: idempotency receipts for Chozo commands, access
  * code policy, failed-attempt auditing and PII masking (ADR-0004).
  */
 
@@ -29,7 +29,7 @@ export const CODE_POLICY = {
 // ---- idempotency -----------------------------------------------------------
 
 /**
- * PULSE receipts are namespaced by uid so one person can never block (or
+ * Chozo receipts are namespaced by uid so one person can never block (or
  * observe) another person's request ids. The receipt still binds action and
  * actor, and a mismatch is refused.
  */
@@ -174,7 +174,7 @@ export function codeRefused(reason: CodeFailureReason): DomainError {
   }
   if (reason === "organizer-unavailable") {
     return new DomainError("PRECONDITION", "This organizer can't accept new access right now.", {
-      nextStep: "Contact PULSE support.",
+      nextStep: "Contact Chozo support.",
     });
   }
   return new DomainError("INVALID_INPUT", "That code isn't valid for your account.", {

@@ -146,7 +146,7 @@ function CancellationCard({ target }: { target: Raw }) {
         {v.lines.map((line, i) => <li key={i} className="text-[13.5px] leading-[1.5] text-text">{line}</li>)}
       </ul>
       <p className="mt-3 text-[12.5px] text-text-3">
-        If the organizer or PULSE cancels, customers always get a full refund.
+        If the organizer or Chozo cancels, customers always get a full refund.
         {v.legacy ? " Set with an older app version: one of the standard presets." : ""}
       </p>
     </Card>

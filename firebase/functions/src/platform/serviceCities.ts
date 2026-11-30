@@ -1,5 +1,5 @@
 /**
- * The cities PULSE serves, set from the super admin.
+ * The cities Chozo serves, set from the super admin.
  * `appConfig/cities` = { cities: [{ key, name, state, active, lat?, lng? }], updatedAt, updatedBy }
  * (public read through the appConfig rule; written only here, audited).
  *  - key: cityKey(name), what events are matched on ("Bangalore" → "bengaluru").
@@ -8,7 +8,7 @@
  *
  * Enforcement (assertServedCity): an event venue and a trip's starting city
  * must be an active service city when they are sent for review, and a live
- * event can't go back for review in a city PULSE doesn't serve. Until the
+ * event can't go back for review in a city Chozo doesn't serve. Until the
  * admin saves the list for the first time (no document), every city is allowed.
  */
 import type { Transaction } from "firebase-admin/firestore";
@@ -119,7 +119,7 @@ export function readCities(data: Record<string, unknown> | undefined): ServiceCi
 }
 
 export const notServedMessage = (city: string) =>
-  `PULSE isn't available in ${city.trim()} yet. Choose one of the cities PULSE serves.`;
+  `Chozo isn't available in ${city.trim()} yet. Choose one of the cities Chozo serves.`;
 
 /**
  * Refuses a city that isn't an active service city. No `appConfig/cities`

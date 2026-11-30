@@ -14,7 +14,7 @@ import { logWarn } from "../platform/log";
  *
  * The in-app inbox (`userNotifications`) is the source of truth and always
  * works. Push is best-effort: when the recipient has registered FCM tokens
- * (PULSE with firebase_messaging + APNs/FCM configured for the project) the
+ * (Chozo with firebase_messaging + APNs/FCM configured for the project) the
  * notification is sent and its `push.status` recorded; otherwise it stays
  * `no-device`. Nothing is ever reported as delivered that wasn't.
  */
@@ -62,7 +62,7 @@ export async function unregisterPushTokenService(uid: string, data: unknown) {
   return { ok: true };
 }
 
-/** PULSE: which kinds of updates to push (You → Notifications). */
+/** Chozo: which kinds of updates to push (You → Notifications). */
 export const setNotificationPreferences = callable(async (data, context) => {
   const actor = requirePhoneUser(context);
   await consumeLimit("profileUpdate", actor.uid);
@@ -88,7 +88,7 @@ const DEAD_TOKEN = new Set(["messaging/registration-token-not-registered", "mess
 
 /**
  * The FCM data payload: flat string values only (FCM rejects anything else).
- * `linkType` / `linkId` let PULSE route a cold-start tap; omitted when the
+ * `linkType` / `linkId` let Chozo route a cold-start tap; omitted when the
  * notification has no link.
  */
 export function pushData(notificationId: string, data: Record<string, unknown>): Record<string, string> {
@@ -103,7 +103,7 @@ export function pushData(notificationId: string, data: Record<string, unknown>):
   return out;
 }
 
-/** Customer-choosable push channels (PULSE → You → Notifications). */
+/** Customer-choosable push channels (Chozo → You → Notifications). */
 export const PUSH_CHANNELS = ["booking", "reminders", "changes", "offers"] as const;
 export type PushChannel = (typeof PUSH_CHANNELS)[number];
 

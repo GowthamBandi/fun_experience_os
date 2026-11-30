@@ -215,7 +215,7 @@ describe("quoteFor: refusals with facts, frozen rules, free bookings", () => {
       code: "PRECONDITION",
       message: "This booking can't be cancelled — the organizer doesn't allow cancellations.",
       facts: { reason: "not-allowed" },
-      nextStep: "If something has gone wrong, contact PULSE support.",
+      nextStep: "If something has gone wrong, contact Chozo support.",
     });
   });
 

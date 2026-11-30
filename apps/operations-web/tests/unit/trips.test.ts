@@ -219,7 +219,7 @@ describe("decision", () => {
     expect(() => buildReviewTripPayload({ ...base, outcome: "live" as never })).toThrow(CommandValidationError);
   });
   it("describes the outcome, including replays", () => {
-    expect(tripOutcomeMessage("approved", { status: "live", tripId: "trip_1" }, false)).toBe("The trip is live in PULSE. Trip trip_1.");
+    expect(tripOutcomeMessage("approved", { status: "live", tripId: "trip_1" }, false)).toBe("The trip is live in Chozo. Trip trip_1.");
     expect(tripOutcomeMessage("approved", { status: "live", tripId: "trip_1", replayed: true }, true)).toMatch(/^The live trip now shows this revision\..*safe retry/);
     expect(tripOutcomeMessage("changes-requested", { status: "changes-requested", tripId: null }, false)).toMatch(/resubmit/);
   });
