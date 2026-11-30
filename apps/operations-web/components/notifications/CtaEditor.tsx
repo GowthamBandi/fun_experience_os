@@ -47,7 +47,7 @@ export function CtaEditor({ legend, value, onChange, error, disabled, labelPlace
       ) : null}
       {value.target === "url" ? (
         <Field label="Web page (https)">
-          {({ id, describedBy }) => <TextInput id={id} aria-describedby={describedBy} type="url" value={value.url} onChange={(e) => set({ url: e.target.value })} placeholder="https://pulse.app/offers" spellCheck={false} />}
+          {({ id, describedBy }) => <TextInput id={id} aria-describedby={describedBy} type="url" value={value.url} onChange={(e) => set({ url: e.target.value })} placeholder="https://chozo.in/offers" spellCheck={false} />}
         </Field>
       ) : null}
       {error ? (

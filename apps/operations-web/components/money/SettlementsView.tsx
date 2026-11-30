@@ -547,7 +547,7 @@ function BankFileSheet({ open, rows, onClose }: { open: boolean; rows: Settlemen
         reasonLabel: "Reason (kept in the audit trail)",
         execute: async (_requestId, reason) => {
           const out = await buildPayoutFile({ settlementIds: rows.map((r) => r.id), reason });
-          download(`pulse-payouts-${todayIst(new Date())}.csv`, out.csv);
+          download(`chozo-payouts-${todayIst(new Date())}.csv`, out.csv);
           return {
             tone: out.skipped.length ? "info" : "ok",
             title: `File ready: ${out.count} payout${out.count === 1 ? "" : "s"}, ${inrMinor(out.totalMinor)}`,

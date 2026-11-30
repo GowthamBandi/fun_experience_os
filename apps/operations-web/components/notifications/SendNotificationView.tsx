@@ -202,7 +202,7 @@ export function SendNotificationView() {
             ) : null}
             {form.target === "url" ? (
               <Field label="Web page (https)" error={err("url")}>
-                {({ id, describedBy, invalid }) => <TextInput id={id} aria-describedby={describedBy} invalid={invalid} type="url" value={form.url} onChange={(e) => set({ url: e.target.value })} placeholder="https://pulse.app/offers" spellCheck={false} />}
+                {({ id, describedBy, invalid }) => <TextInput id={id} aria-describedby={describedBy} invalid={invalid} type="url" value={form.url} onChange={(e) => set({ url: e.target.value })} placeholder="https://chozo.in/offers" spellCheck={false} />}
               </Field>
             ) : null}
           </FormSection>
