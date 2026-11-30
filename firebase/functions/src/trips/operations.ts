@@ -318,7 +318,7 @@ export async function getTripManifestQuery(uid: string, data: unknown) {
       pickupId: b.pickupId,
       dropId: b.dropId,
       addOnIds: b.addOnIds,
-      // The organizer's view: PULSE's customer charges (paid with the first payment) aren't theirs.
+      // The organizer's view: Chozo's customer charges (paid with the first payment) aren't theirs.
       total: b.quote.total - (b.quote.charges ?? 0),
       paid: Math.max(0, b.paid - (b.paid > 0 ? b.quote.charges ?? 0 : 0)),
       people: b.people,

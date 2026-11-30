@@ -77,7 +77,7 @@ export const reserveSeat = callable(
       status: r.status,
       holdExpiresAt: r.holdExpiresAt,
       amountMinor: r.amountMinor,
-      // Tickets + PULSE's customer charges = amountMinor (older replays have no split: all tickets).
+      // Tickets + Chozo's customer charges = amountMinor (older replays have no split: all tickets).
       ticketMinor: r.ticketMinor ?? r.amountMinor,
       chargesMinor: r.chargesMinor ?? 0,
       charges: r.charges ?? [],
@@ -306,7 +306,7 @@ export const decideCustomerCharges = callable(async (data, context) => {
   });
 });
 
-/** Admin: waives (or restores) PULSE's customer charges on one event or trip. */
+/** Admin: waives (or restores) Chozo's customer charges on one event or trip. */
 export const setFeeWaiver = callable(async (data, context) => {
   const admin = requireAdmin(context, "charges.waive");
   const d = obj(data);

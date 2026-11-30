@@ -56,7 +56,7 @@ export interface RefundDoc {
   eventId: string;
   customerUid: string;
   amountMinor: number;
-  /** Of amountMinor, how much returns customer charges (PULSE's, not the organizer's). */
+  /** Of amountMinor, how much returns customer charges (Chozo's, not the organizer's). */
   chargesMinor?: number;
   currency: string;
   status: RefundStatus;

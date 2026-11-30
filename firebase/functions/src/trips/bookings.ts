@@ -693,7 +693,7 @@ export async function settleTripCapture(input: TripCaptureInput): Promise<TripSe
     // but it is never silent.
     const snapshotBps = validBps(b.commissionBps) ? b.commissionBps : await approvedCommissionBps(tx, payment.orgId);
     const bps = snapshotBps ?? 0;
-    // Commission comes out of the ticket money only; customer charges are PULSE's.
+    // Commission comes out of the ticket money only; customer charges are Chozo's.
     const chargesMinor = payment.chargesMinor ?? 0;
     const commissionMinor = commissionFor(payment.amountMinor - chargesMinor, bps);
     const captured: TripPaymentDoc = {
@@ -1008,7 +1008,7 @@ export async function cancelTripBookingInTx(
   if (b.status === "confirmed" && b.paid > 0) {
     const preset = tSnap.exists ? contentOf(tSnap.data()!).refund : "standard";
     const pct = refundPercent(preset, daysUntil(b.departureStart.toMillis(), nowMs));
-    // Ticket money at the policy percent; of PULSE's charges only the refundable ones, at the same percent.
+    // Ticket money at the policy percent; of Chozo's charges only the refundable ones, at the same percent.
     const pays = paySnap.docs.map((x) => x.data() as TripPaymentDoc);
     const chargesPaid = pays.filter((p) => p.status === "captured" || p.status === "partially-refunded").reduce((t, p) => t + (p.chargesMinor ?? 0), 0) / 100;
     const refundableCharges = Math.min(chargesPaid, b.refundableCharges ?? 0);

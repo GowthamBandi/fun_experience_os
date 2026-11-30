@@ -910,7 +910,7 @@ describe("customer charges on trips", () => {
     const bal = await pay(cust, r.bookingId, trips.payTripBalance);
     expect(bal.order.amountMinor).toBe(1_280_000);
     expect((await paymentsOf(r.bookingId)).find((p) => p.kind === "balance")).toMatchObject({ chargesMinor: 0 });
-    // The organizer's manifest shows their own money, without PULSE's charges.
+    // The organizer's manifest shows their own money, without Chozo's charges.
     const m = await call<{ entries: Array<{ bookingId: string; total: number; paid: number }> }>(
       trips.getTripManifest, { orgId: w.orgId, departureId: w.d1 }, phoneCtx(w.owner));
     expect(m.entries.find((b) => b.bookingId === r.bookingId)).toMatchObject({ total: 16_800, paid: 16_800 });

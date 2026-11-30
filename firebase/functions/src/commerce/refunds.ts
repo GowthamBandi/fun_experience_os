@@ -262,7 +262,7 @@ export async function requestRefund(
     if (!payment || (payment.status !== "captured" && payment.status !== "partially-refunded")) {
       throw precondition("This booking has no payment that can be refunded.");
     }
-    // An organizer refunds from the ticket money; PULSE's customer charges aren't theirs to return.
+    // An organizer refunds from the ticket money; Chozo's customer charges aren't theirs to return.
     // Requests still waiting on a decision count too, so two requests can't
     // promise the same money (the second could never be approved).
     const open = await tx.get(db().collection("refunds").where("paymentId", "==", payment.id));

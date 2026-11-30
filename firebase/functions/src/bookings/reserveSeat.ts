@@ -93,7 +93,7 @@ export interface ReserveSeatResult {
   amountMinor: number;
   /** Tickets only (price × spots). */
   ticketMinor: number;
-  /** PULSE's customer charges on top (platform fee …). */
+  /** Chozo's customer charges on top (platform fee …). */
   charges: ChargeLine[];
   chargesMinor: number;
   currency: string;
@@ -121,7 +121,7 @@ export interface EventDoc {
   /** The experience's cancellation rules, copied at save (commerce/cancellation.ts). */
   cancellation?: unknown;
   category?: string | null;
-  /** PULSE waived its customer charges for this event (commerce/charges.ts setFeeWaiver). */
+  /** Chozo waived its customer charges for this event (commerce/charges.ts setFeeWaiver). */
   feesWaived?: boolean;
 }
 

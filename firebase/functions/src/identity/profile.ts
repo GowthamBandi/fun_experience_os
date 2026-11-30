@@ -7,7 +7,7 @@ import type { Membership } from "../access/permissions";
 import { iso, type PhoneActor } from "./common";
 import { ageOn, type UpdateProfileCommand } from "./model";
 
-/** PULSE is for adults (Terms, Privacy Policy; DPDP Act treats under-18s as children). */
+/** Chozo is for adults (Terms, Privacy Policy; DPDP Act treats under-18s as children). */
 export const MIN_AGE = 18;
 
 /**

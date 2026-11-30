@@ -426,7 +426,7 @@ export async function settleCapturedPayment(input: CaptureInput): Promise<Settle
       });
     }
     const bps = snapshotBps ?? 0;
-    // Commission comes out of the ticket money only; customer charges are PULSE's.
+    // Commission comes out of the ticket money only; customer charges are Chozo's.
     const chargesMinor = payment.chargesMinor ?? 0;
     const commissionMinor = commissionFor(payment.amountMinor - chargesMinor, bps);
     const captured: PaymentDoc = {

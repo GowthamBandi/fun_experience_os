@@ -76,7 +76,7 @@ function MoneyStats({ range, rangeKey }: { range: TimeRange; rangeKey: RangeKey 
   const compare = RANGE_COMPARE[rangeKey];
   const net = netMinor(gross.value, refunds.value);
   const netPrev = netMinor(gross.previous, refunds.previous);
-  // PULSE's take: commission from organizers plus the charges customers pay on top.
+  // Chozo's take: commission from organizers plus the charges customers pay on top.
   const plus = (a: number | null, b: number | null) => (a === null ? null : a + (b ?? 0));
   const take = ratio(plus(commission.value, charges.value), gross.value);
   const takePrev = ratio(plus(commission.previous, charges.previous), gross.previous);
@@ -336,7 +336,7 @@ function Header() {
           Revenue, <em className="hl">by the ledger</em>
         </>
       }
-      subtitle="Captured payments, refunds paid out, and PULSE commission and customer charges net of reversals."
+      subtitle="Captured payments, refunds paid out, and Chozo commission and customer charges net of reversals."
     />
   );
 }

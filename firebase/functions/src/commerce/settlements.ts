@@ -263,7 +263,7 @@ export async function buildSettlement(
     const status: SettlementStatus = s.entryCount === 0 ? "empty" : "pending-approval";
     const now = serverNow();
     // With new earnings: take over balances carried from earlier settlements,
-    // and hold back the payout taxes the law asks PULSE to collect / deduct.
+    // and hold back the payout taxes the law asks Chozo to collect / deduct.
     const adjustments = [...(s.adjustments ?? [])];
     if (status === "pending-approval") {
       for (const c of carriedSnap.docs) {
@@ -332,7 +332,7 @@ async function payoutRecipient(tx: FirebaseFirestore.Transaction, orgId: string)
   return typeof owner === "string" && owner ? owner : null;
 }
 
-/** Tells the organizer's owner what happened to a payout (Earnings → Payouts from PULSE). */
+/** Tells the organizer's owner what happened to a payout (Earnings → Payouts from Chozo). */
 function notifyPayout(
   tx: FirebaseFirestore.Transaction,
   ownerUid: string | null,
@@ -437,7 +437,7 @@ export async function decideSettlement(
     const amount = rupees(s.netMinor);
     const notice: Record<SettlementAction, [string, string]> = {
       approve: [`Your payout of ${amount} is approved`, "It goes to your verified payout account in the next payout run."],
-      hold: [`Your payout of ${amount} is on hold`, "PULSE is checking something before paying it. Contact PULSE support if you have questions."],
+      hold: [`Your payout of ${amount} is on hold`, "Chozo is checking something before paying it. Contact Chozo support if you have questions."],
       "release-hold": [`Your payout of ${amount} is back in review`, "The hold was lifted. You'll hear from us when it's approved."],
       "carry-forward": [
         `Your payout balance of ${s.netMinor < 0 ? "−" : ""}${amount} moves to your next payout`,

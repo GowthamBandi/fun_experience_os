@@ -90,7 +90,7 @@ export function chargesProblem(rows: ChargeDraft[]): string | null {
     const n = i + 1;
     const label = r.label.trim();
     if (label.length < 2 || label.length > 40) return `Charge ${n}: the name must be 2 to 40 characters.`;
-    if (/^gst\b/i.test(label)) return `Charge ${n}: GST is set separately (GST on PULSE's charges).`;
+    if (/^gst\b/i.test(label)) return `Charge ${n}: GST is set separately (GST on Chozo's charges).`;
     const key = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     if (!key) return `Charge ${n}: use letters or numbers in the name.`;
     if (names.has(key)) return `Two charges are called "${label}". Give each a different name.`;

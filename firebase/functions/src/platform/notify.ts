@@ -49,7 +49,7 @@ export type NotificationLinkType =
   | "trip-booking" | "trip-departure" | "host-trip"
   /** The organizer's payout account (host workspace → Account). */
   | "payout-account"
-  /** A payout from PULSE (host workspace → Earnings); id = settlementId. */
+  /** A payout from Chozo (host workspace → Earnings); id = settlementId. */
   | "payout"
   /** A support conversation (You → Help & support → Your requests). */
   | "support-request"

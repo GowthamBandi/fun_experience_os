@@ -707,7 +707,7 @@ async function summary() {
 
 // ------------------------------------------------------------------ trips
 
-/** A complete trip, as PULSE's TripDraft.toJson sends it. */
+/** A complete trip, as Chozo's TripDraft.toJson sends it. */
 function tripDraft(hostTripId: string, t: Json): Json {
   const day = (title: string, stay: string, walk: string) => ({
     title, summary: "", activities: [{ time: "9:00 AM", title: walk, detail: "", icon: "hiking" }],
@@ -760,7 +760,7 @@ async function ensureTrips(org: Org, ops: Session) {
     }
     if (!existing || existing.status === "draft" || existing.status === "changes-requested") {
       await call("saveTripDraft", org.owner, { requestId: `${RUN}-tripsave-${t.key}`, orgId: org.orgId, hostTripId, draft: tripDraft(hostTripId, t) });
-      await call("submitTrip", org.owner, { agreementVersion: "ORG-EVENT-1.0", requestId: `${RUN}-tripsub-${t.key}`, orgId: org.orgId, hostTripId });
+      await call("submitTrip", org.owner, { agreementVersion: "ORG-EVENT-1.1", requestId: `${RUN}-tripsub-${t.key}`, orgId: org.orgId, hostTripId });
     }
     const d = await get("tripDrafts", hostTripId);
     await call("reviewTrip", ops, { requestId: `${RUN}-tripok-${t.key}`, hostTripId, expectedVersion: d!.version, outcome: "approved", note: "Seed: looks good." });

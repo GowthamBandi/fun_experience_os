@@ -162,7 +162,7 @@ export const METRIC_SPECS: Record<MetricKey, MetricSpec> = {
     dateField: "createdAt",
     agg: { kind: "sum", field: "amountMinor" },
   },
-  // PULSE's charges on top of the ticket (platform fee …): a credit to platform_charges on
+  // Chozo's charges on top of the ticket (platform fee …): a credit to platform_charges on
   // capture; refunds that return charges debit it (commerce/charges.ts).
   customerCharges: {
     collection: "ledgerEntries",

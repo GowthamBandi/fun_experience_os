@@ -521,7 +521,7 @@ function download(name: string, text: string, type = "text/csv;charset=utf-8") {
 function printStatement(row: SettlementRow, orgName: string) {
   const w = window.open("", "_blank", "noopener=no,width=820,height=900");
   if (!w) return;
-  w.document.write(statementHtml(row, orgName, { name: "PULSE", address: "Operations" }));
+  w.document.write(statementHtml(row, orgName, { name: "Chozo", address: "Operations" }));
   w.document.close();
   w.focus();
   setTimeout(() => w.print(), 300);

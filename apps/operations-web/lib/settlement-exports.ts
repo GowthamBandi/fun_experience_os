@@ -56,11 +56,11 @@ header{display:flex;justify-content:space-between;gap:24px;border-bottom:2px sol
 <div class="n"><strong>${esc(orgName)}</strong><br><span class="muted">Earnings up to ${esc(day(r.periodEnd))}</span><br><span class="muted">Ref ${esc(r.id)}</span></div></header>
 <table><thead><tr><th>Item</th><th class="n">Amount</th></tr></thead><tbody>
 <tr><td>Sales (tickets and trips)</td><td class="n">${inr(r.grossMinor)}</td></tr>
-<tr><td>PULSE commission</td><td class="n">${inr(r.commissionMinor === null ? null : -r.commissionMinor)}</td></tr>
+<tr><td>Chozo commission</td><td class="n">${inr(r.commissionMinor === null ? null : -r.commissionMinor)}</td></tr>
 <tr><td>Refunds to customers</td><td class="n">${inr(r.refundsMinor === null ? null : -r.refundsMinor)}</td></tr>
 ${adj}
 <tr class="total"><td>${r.status === "paid" ? "Paid to you" : "Net payable"}</td><td class="n">${inr(r.netMinor)}</td></tr>
 </tbody></table>
-<p class="muted">Status: ${esc(r.status ?? "—")}${r.payoutReference ? ` · Bank reference ${esc(r.payoutReference)}` : ""}. PULSE's customer charges (platform fees paid by customers) are PULSE's and are not part of these sales.</p>
+<p class="muted">Status: ${esc(r.status ?? "—")}${r.payoutReference ? ` · Bank reference ${esc(r.payoutReference)}` : ""}. Chozo's customer charges (platform fees paid by customers) are Chozo's and are not part of these sales.</p>
 </body></html>`;
 }

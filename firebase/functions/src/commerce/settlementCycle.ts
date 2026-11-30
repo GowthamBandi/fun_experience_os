@@ -165,7 +165,7 @@ export async function buildPayoutFile(
     }
     const details = decryptDetails(s.orgId, box.data() as { iv: string; tag: string; data: string });
     const period = s.periodEnd.toDate().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
-    const reference = `PULSE-${id.slice(-10).toUpperCase()}`;
+    const reference = `Chozo-${id.slice(-10).toUpperCase()}`;
     rows.push(
       [
         csvCell(acct.holderName),
@@ -174,7 +174,7 @@ export async function buildPayoutFile(
         csvCell(details.upiId ?? ""),
         csvCell((s.netMinor / 100).toFixed(2)),
         csvCell(reference),
-        csvCell(`PULSE payout up to ${period}`),
+        csvCell(`Chozo payout up to ${period}`),
       ].join(",")
     );
     total += s.netMinor;

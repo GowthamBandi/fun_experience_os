@@ -111,7 +111,7 @@ export function ChargesView() {
             ) : null}
           </>
         }
-        subtitle="What customers pay on top of the ticket price, shown up front on listings and as separate lines at checkout and on the receipt. PULSE keeps these; they never reach the organizer's payout. Every change needs a second admin and applies to new bookings only."
+        subtitle="What customers pay on top of the ticket price, shown up front on listings and as separate lines at checkout and on the receipt. Chozo keeps these; they never reach the organizer's payout. Every change needs a second admin and applies to new bookings only."
       />
 
       {!canEdit ? <ReadOnly role={role} what="customer charges" /> : null}
@@ -504,12 +504,12 @@ function ChargeEditor({
 
       {isPlatform ? (
         <label className="flex flex-wrap items-center gap-3 text-[13px] text-text-2">
-          <span className="font-semibold text-text">GST on PULSE’s charges</span>
+          <span className="font-semibold text-text">GST on Chozo’s charges</span>
           <span className="relative">
             <input value={gst} disabled={!canEdit} inputMode="decimal" onChange={(e) => setGst(e.target.value)} aria-label={`GST on ${KIND_LABEL[kind].toLowerCase()} charges, percent`} className={cn(field, "num w-24 pr-7")} />
             <span aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-text-3">%</span>
           </span>
-          <span className="text-[12px] text-text-3">0 = off. Usually 18% once PULSE is GST-registered: confirm with your CA.</span>
+          <span className="text-[12px] text-text-3">0 = off. Usually 18% once Chozo is GST-registered: confirm with your CA.</span>
         </label>
       ) : null}
 
@@ -525,7 +525,7 @@ function ChargeEditor({
           <Line label="Customer pays" value={preview.total} strong />
         </dl>
         <p className="mt-2 text-[12px] text-text-3">
-          If the customer cancels, refundable charges come back at the same percent as the ticket. If the organizer or PULSE cancels, every charge comes back.
+          If the customer cancels, refundable charges come back at the same percent as the ticket. If the organizer or Chozo cancels, every charge comes back.
         </p>
       </div>
 
@@ -600,7 +600,7 @@ function WaiversCard({ canEdit }: { canEdit: boolean }) {
     <Card className="flex flex-col gap-4 p-5" data-testid="fee-waivers">
       <div>
         <h2 className="font-display text-[16px] font-bold text-text">Fee-free events and trips</h2>
-        <p className="mt-1 text-[12px] text-text-3">No PULSE charges on one event or trip (a launch, a charity night). New bookings only.</p>
+        <p className="mt-1 text-[12px] text-text-3">No Chozo charges on one event or trip (a launch, a charity night). New bookings only.</p>
       </div>
       {waived.length ? (
         <ul className="flex flex-col divide-y divide-line-soft rounded-control border border-line-soft">
@@ -675,7 +675,7 @@ function PayoutTaxesCard() {
         <Badge tone={on ? "ok" : "muted"}>{on ? "On" : "Off"}</Badge>
       </div>
       <p className="text-[12px] text-text-3">
-        As an e-commerce operator PULSE may have to collect GST TCS (usually 0.5%) and deduct income-tax TDS (usually 0.1%) from organizer payouts.
+        As an e-commerce operator Chozo may have to collect GST TCS (usually 0.5%) and deduct income-tax TDS (usually 0.1%) from organizer payouts.
         Each new settlement then holds them back as tax lines the organizer sees. Confirm the rates with your CA before switching on.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">

@@ -69,7 +69,7 @@ export function postRefundLedger(
 /**
  * How a refund of what's left on [payment] splits, for a customer
  * cancellation at [percent] (refundable charges only) or a full return
- * ([percent] 100 with `allCharges`, when the organizer or PULSE cancels).
+ * ([percent] 100 with `allCharges`, when the organizer or Chozo cancels).
  */
 export function refundShare(payment: PaymentDoc, percent: number, allCharges: boolean): { amountMinor: number; chargesMinor: number } {
   const charges = payment.chargesMinor ?? 0;

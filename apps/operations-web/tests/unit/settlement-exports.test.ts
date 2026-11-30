@@ -30,7 +30,7 @@ describe("settlement exports", () => {
   });
 
   it("prints a statement with every line, escaped", () => {
-    const html = statementHtml(row, "Clay & Coffee", { name: "PULSE", address: "Hyderabad" });
+    const html = statementHtml(row, "Clay & Coffee", { name: "Chozo", address: "Hyderabad" });
     expect(html).toContain("Marketing fee");
     expect(html).toContain("Featured &lt;slot&gt;");
     expect(html).toContain("Clay &amp; Coffee");

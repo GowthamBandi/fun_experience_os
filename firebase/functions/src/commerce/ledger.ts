@@ -9,7 +9,7 @@
  *   Refund : DR organizer_payable + DR platform_commission + DR platform_charges / CR customer_refunds
  *
  * `platform_charges` are what the customer pays on top of the ticket price
- * (platform fee etc., commerce/charges.ts). They belong to PULSE: they never
+ * (platform fee etc., commerce/charges.ts). They belong to Chozo: they never
  * reach organizer_payable, so settlements don't see them. Commission is taken
  * from the ticket part only.
  */
@@ -51,7 +51,7 @@ export function commissionFor(amountMinor: number, bps: number): number {
   return Math.floor((amountMinor * bps) / 10_000);
 }
 
-/** [amountMinor] is everything the customer paid; [chargesMinor] of it are PULSE's customer charges. */
+/** [amountMinor] is everything the customer paid; [chargesMinor] of it are Chozo's customer charges. */
 export function captureLines(amountMinor: number, commissionMinor: number, chargesMinor = 0): LedgerLine[] {
   const lines: LedgerLine[] = [{ account: "customer_payments", direction: "debit", amountMinor }];
   if (chargesMinor > 0) lines.push({ account: "platform_charges", direction: "credit", amountMinor: chargesMinor });
@@ -72,7 +72,7 @@ export function refundSplit(paymentMinor: number, commissionMinor: number, refun
   return { commissionReversal, organizerReversal: refundMinor - commissionReversal };
 }
 
-/** [refundMinor] is the whole refund; [chargesMinor] of it returns customer charges (PULSE's, not the organizer's). */
+/** [refundMinor] is the whole refund; [chargesMinor] of it returns customer charges (Chozo's, not the organizer's). */
 export function refundLines(refundMinor: number, commissionReversal: number, chargesMinor = 0): LedgerLine[] {
   const lines: LedgerLine[] = [];
   const organizer = refundMinor - chargesMinor - commissionReversal;

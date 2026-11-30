@@ -1,6 +1,6 @@
 /**
  * Text people write that others read (profile name and bio, organizer
- * messages to attendees) stays on PULSE: no phone numbers, links, email
+ * messages to attendees) stays on Chozo: no phone numbers, links, email
  * addresses or UPI IDs. Those are how off-platform payment scams start, and
  * phone numbers are private. Mirrored by the publicProfiles rule and the app's
  * `contactProblem` (lib/src/core/contact_text.dart).
@@ -14,8 +14,8 @@ const LINK = /(?:[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\b(?:t\.me|wa\.me|bit\.ly|tinyur
 const HANDLE = /[a-z0-9._-]+@[a-z][a-z0-9.-]{1,}/i;
 
 export function contactProblem(text: string, what: string): string | null {
-  if (PHONE.test(text.replace(DATE, " "))) return `Keep phone numbers out of ${what}. People reach each other through PULSE.`;
+  if (PHONE.test(text.replace(DATE, " "))) return `Keep phone numbers out of ${what}. People reach each other through Chozo.`;
   if (LINK.test(text)) return `Links can't go in ${what}.`;
-  if (HANDLE.test(text)) return `Email addresses and UPI IDs can't go in ${what}. Payments happen in PULSE only.`;
+  if (HANDLE.test(text)) return `Email addresses and UPI IDs can't go in ${what}. Payments happen in Chozo only.`;
   return null;
 }

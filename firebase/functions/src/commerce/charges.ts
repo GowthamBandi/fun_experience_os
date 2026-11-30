@@ -1,5 +1,5 @@
 /**
- * Customer charges: what PULSE adds on top of the ticket price when a customer
+ * Customer charges: what Chozo adds on top of the ticket price when a customer
  * pays (platform fee, convenience fee …), set by super admins separately for
  * events and trips.
  *
@@ -17,13 +17,13 @@
  *
  * The charges are computed once, at reservation, and frozen on the booking.
  * The ledger books them to `platform_charges` (never to the organizer), and
- * commission is taken from the ticket part only. GST on PULSE's charges
+ * commission is taken from the ticket part only. GST on Chozo's charges
  * (platform setting `${kind}GstBps`, 0 = off until the CA confirms) is added
  * as one line per charge ("GST on Platform fee") with the charge's
  * refundability.
  *
  * Refunds: a customer cancellation returns refundable charges at the ticket's
- * refund percent; an organizer/PULSE cancellation returns all of them.
+ * refund percent; an organizer/Chozo cancellation returns all of them.
  */
 
 import type { Transaction } from "firebase-admin/firestore";
@@ -105,7 +105,7 @@ export function parseCharges(raw: unknown): CustomerCharge[] {
     const c = r as Record<string, unknown>;
     const label = typeof c.label === "string" ? c.label.trim() : "";
     if (label.length < 2 || label.length > 40) throw bad(`Charge ${n}: the name must be 2 to 40 characters.`);
-    if (/^gst\b/i.test(label)) throw bad(`Charge ${n}: GST is set separately (GST on PULSE's charges).`);
+    if (/^gst\b/i.test(label)) throw bad(`Charge ${n}: GST is set separately (GST on Chozo's charges).`);
     const id = typeof c.id === "string" && c.id ? c.id : label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
     if (!ID_RE.test(id)) throw bad(`Charge ${n}: use letters or numbers in the name.`);
     if (seen.has(id)) throw bad(`Two charges are called "${label}". Give each a different name.`);
@@ -427,7 +427,7 @@ export async function applyScheduledCharges(nowMs = Date.now()): Promise<{ appli
 
 /* ---------------------------------------------------------------- waivers */
 
-/** Admin: no PULSE charges on one event or trip (a launch, a charity night …). New bookings only. */
+/** Admin: no Chozo charges on one event or trip (a launch, a charity night …). New bookings only. */
 export async function setFeeWaiver(
   admin: Admin,
   input: { requestId: string; target: "event" | "trip"; id: string; waived: boolean; note: string }

@@ -172,7 +172,7 @@ describe("charge rules", () => {
 });
 
 describe("event bookings with charges", () => {
-  test("the customer pays ticket + charges; PULSE keeps the charges; commission is on the ticket only", async () => {
+  test("the customer pays ticket + charges; Chozo keeps the charges; commission is on the ticket only", async () => {
     const orgId = await orgWithCharges();
     const eventId = await seedEvent({ orgId, priceMinor: 99_900, commissionBps: 1_250 });
     const r = await reserve(await newCustomer(), eventId, 2);
@@ -204,7 +204,7 @@ describe("event bookings with charges", () => {
     expect(refunds.docs[0]!.data()).toMatchObject({ amountMinor: 203_800, chargesMinor: 4_000 });
     const entries = await ledgerWhere("bookingId", bk.bookingId);
     expectBalanced(entries);
-    // The non-refundable platform fee (₹100) stays with PULSE; the organizer's share is fully reversed.
+    // The non-refundable platform fee (₹100) stays with Chozo; the organizer's share is fully reversed.
     expect(sum(entries, "platform_charges", "credit") - sum(entries, "platform_charges", "debit")).toBe(10_000);
     expect(sum(entries, "organizer_payable", "credit") - sum(entries, "organizer_payable", "debit")).toBe(0);
     expect(sum(entries, "customer_refunds", "credit")).toBe(203_800);
@@ -226,7 +226,7 @@ describe("event bookings with charges", () => {
     expect(sum(entries, "platform_charges", "credit") - sum(entries, "platform_charges", "debit")).toBe(0);
   });
 
-  test("an organizer's refund request can't reach PULSE's charges", async () => {
+  test("an organizer's refund request can't reach Chozo's charges", async () => {
     const orgId = await orgWithCharges();
     const eventId = await seedEvent({ orgId, priceMinor: 50_000 });
     const uid = await newCustomer();
@@ -449,7 +449,7 @@ describe("settlement cycle and bank payout file", () => {
     expect(out).toMatchObject({ count: 1, totalMinor: 90_000 });
     const [header, row] = out.csv.trim().split("\n");
     expect(header).toBe("Beneficiary name,Account number,IFSC,UPI ID,Amount (INR),Payment reference,Narration");
-    expect(row).toMatch(/^Fixture Holder,001234567890,HDFC0001234,,900\.00,PULSE-/);
+    expect(row).toMatch(/^Fixture Holder,001234567890,HDFC0001234,,900\.00,Chozo-/);
     const audit = await db().collection("auditEvents").where("action", "==", "payout.file-built").get();
     expect(audit.size).toBeGreaterThan(0);
   });
