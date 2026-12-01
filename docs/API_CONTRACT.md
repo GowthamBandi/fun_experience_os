@@ -19,6 +19,7 @@ This is the canonical callable API used by Chozo (Flutter) and the Operations Co
 | Callable | Caller | Input | Output / effect |
 | --- | --- | --- | --- |
 | `updateMyProfile` | phone user | `{ displayName, bio?, birthDate: "YYYY-MM-DD", gender: "woman"\|"man"\|"non-binary"\|"prefer-not" }` | Upserts `publicProfiles/{uid}` (displayName, bio) and `customerSafety/{uid}` (birthDate, gender), plus `users/{uid}` with phone and createdAt. Age must be 13+. Returns `{ ok: true }` |
+| `exportMyData` | phone user | `{}` | "Download my data" (DPDP right to access). Returns `{ format: "chozo-data-export", version: 1, generatedAt, account: { uid, phone }, profile, publicProfile, blocks, organizerApplication, memberships, bookings, payments, refunds, tripBookings, tripPayments, tripRefunds, waitlists: { events, trips }, reviews, follows, inbox, support }`: only the caller's own records, up to 500 per section, timestamps as ISO text. Ticket codes, hashes, signatures, internal safety reviews and operator ids are left out. Shares the `updateMyProfile` rate limit. |
 | `myAccess` | phone user | `{}` | `{ profileComplete, organizer: { applicationStatus, activationPending, orgId? }, memberships: [{ orgId, orgName, role, permissions, eventScope }], pendingStaffInvites: [{ inviteId, orgName, expiresAt }] }`. Tells the app which code prompts to show. It never reveals codes |
 | `submitOrganizerApplication` | phone user | `{ requestId, kind: "individual"\|"business", displayName, legalName, city, categories: string[], about, contactEmail? }` | `organizerApplications/{uid}` status `submitted`, plus a `governanceCases` document of kind `organizer-kyc` with `targetCollection: "organizerApplications"`. Resubmitting after `changes-requested` is allowed |
 | `redeemOrganizerCode` | phone user | `{ code }` | Rate limited to 5 per hour. On success: `memberships/{orgId}__{uid}` (owner), `publicOrganizers/{orgId}`, and the activation is burned. Returns `{ orgId }` |
@@ -33,6 +34,7 @@ This is the canonical callable API used by Chozo (Flutter) and the Operations Co
 
 **Console (admin claims):**
 - `decideCase` is extended. For an `organizer-kyc` case with outcome `approved`, the response includes `{ organizerCode, orgId, codeExpiresAt }`, returned **once**.
+- `resetOperatorAuthenticator({ uid, reason })` (us-central1, **platform-owner only**, reason 10–1000 chars, audited `access.operator-mfa-reset`): removes every second factor from a console operator's account and revokes their sessions; at the next sign-in they enrol a new authenticator. Refused on yourself and on non-operators. If the only Platform Owner loses their phone: `npm run reset:operator-authenticator -- --project <id> --uid <uid> --reason "..."` with the project owner's login.
 - `reissueOrganizerCode({ requestId, applicantUid, reason })` (reason ≥ 10 chars, audited) returns a new code and invalidates the old one.
 
 ## Catalog (`src/catalog`)

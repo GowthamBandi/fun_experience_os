@@ -12,6 +12,18 @@ deploy these functions together with the matching app build. Code names (`compon
 `ease-pulse`, `PULSE_ENV`, `@pulse.test` seed logins, `from: "pulse"` in stored support messages)
 stay on purpose. Details in the app repo's `HANDOFF.md`.
 
+## Launch fixes (1 Dec 2026, branch `claude/launch-fixes`, on top of `claude/rename-chozo`)
+
+- `resetOperatorAuthenticator` (us-central1, Platform Owner only, audited `access.operator-mfa-reset`)
+  + console Operators drawer "Reset authenticator"; out-of-band: `npm run reset:operator-authenticator`.
+- **Booking references are `CHZ-XXXXXX` / trips `CHZ-TR-XXXX`** (were `PLS-`). The door scan and console search still accept old `PLS-` codes; a bare 6-character code tries `CHZ-` then `PLS-`. Payout bank-file references are `CHOZO-…`.
+- `exportMyData` (asia-south1, phone user): "Download my data" JSON, own records only, no ticket codes
+  or hashes (`identity/dataExport.ts`).
+- `npm audit --omit=dev --audit-level=high` is clean in functions and console (console overrides
+  `@grpc/grpc-js` to ^1.14.7).
+- Console uses the new Chozo logo (`apps/operations-web/public/brand/chozo-mark.png`, `app/icon.png`).
+Deploy: functions `resetOperatorAuthenticator`, `exportMyData` with the app build that calls them.
+
 ## Where work stopped (27 Nov 2026)
 
 Read the app repo's `HANDOFF.md` section "Where work stopped" (the open task list and the

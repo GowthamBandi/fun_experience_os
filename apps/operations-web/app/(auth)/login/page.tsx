@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
@@ -90,9 +91,7 @@ export default function LoginPage() {
       <div aria-hidden className="page-glow" />
       <section className="relative z-10 flex flex-col justify-between gap-10 px-6 pb-6 pt-8 sm:px-10 lg:min-h-screen lg:px-14 lg:py-14">
         <div className="flex items-center gap-3">
-          <svg aria-hidden width="34" height="24" viewBox="0 0 34 24" className="shrink-0">
-            <path d="M24.79 5.21A9.6 9.6 0 1 0 24.79 18.79" fill="none" stroke="#D9FF3F" strokeWidth="3" strokeLinecap="round" /><circle cx="24.79" cy="18.79" r="3.2" fill="#D9FF3F" />
-          </svg>
+          <Image src="/brand/chozo-mark.png" alt="" aria-hidden width={30} height={26} unoptimized className="shrink-0 object-contain" />
           <span className="font-display text-[18px] font-bold tracking-[-0.02em] text-text">
             Chozo <span className="font-medium text-text-3">Admin</span>
           </span>

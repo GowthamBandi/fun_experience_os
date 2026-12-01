@@ -18,7 +18,8 @@ export interface SearchDeps {
   db: Firestore;
 }
 
-const REFERENCE = /^PLS-[A-Z2-9]{6}$/i;
+/** Booking references: CHZ-XXXXXX (since the rename to Chozo) or PLS-XXXXXX (older passes). */
+const REFERENCE = /^(?:CHZ|PLS)-[A-Z2-9]{6}$/i;
 const DOC_ID = /^[A-Za-z0-9_-]{20,40}$/;
 const PHONE_CHARS = /^\+?[\d\s().-]+$/;
 

@@ -283,6 +283,18 @@ export function buildSetOperatorAccessPayload(input: { uid: string; roleId: stri
   return { uid, roleId: input.roleId as OperatorRole, status: input.status as OperatorStatus, reason: reason(input.reason, 10, 1000) };
 }
 
+/**
+ * resetOperatorAuthenticator (us-central1, platform-owner only): `{ uid, reason }`.
+ * Never your own account: ask another Platform Owner, or the project owner runs
+ * firebase/scripts/reset-operator-authenticator.mjs.
+ */
+export function buildResetOperatorAuthenticatorPayload(input: { uid: string; reason: string; actorUid?: string | null }) {
+  const uid = input.uid.trim();
+  if (!/^[A-Za-z0-9_-]{8,128}$/.test(uid)) throw new CommandValidationError("Enter the operator's Firebase Auth UID (8–128 letters, digits, - or _).");
+  if (input.actorUid && uid === input.actorUid) throw new CommandValidationError("You can't reset your own authenticator. Ask another Platform Owner.");
+  return { uid, reason: reason(input.reason, 10, 1000) };
+}
+
 /* ------------------------------------------------------------ trip review */
 
 export type TripOutcome = "approved" | "changes-requested" | "rejected";

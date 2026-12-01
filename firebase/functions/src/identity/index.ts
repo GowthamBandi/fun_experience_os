@@ -3,6 +3,7 @@
 export {
   updateMyProfile,
   deleteMyAccount,
+  exportMyData,
   myAccess,
   submitOrganizerApplication,
   attachKycDocument,

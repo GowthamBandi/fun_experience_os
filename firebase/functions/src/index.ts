@@ -1,7 +1,7 @@
 import * as functions from "firebase-functions/v1";
 import { isEmulator } from "./platform/security";
 export { decideCase, setMarketplaceEntityStatus } from "./governance/callables";
-export { setOperatorAccess } from "./auth/operatorAccess";
+export { resetOperatorAuthenticator, setOperatorAccess } from "./auth/operatorAccess";
 export * from "./identity";
 export * from "./catalog";
 export * from "./commerce";

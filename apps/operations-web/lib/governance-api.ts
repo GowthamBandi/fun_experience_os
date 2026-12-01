@@ -15,6 +15,7 @@ import {
   buildEntityStatusPayload,
   buildModerateReviewPayload,
   buildReissueOrganizerCodePayload,
+  buildResetOperatorAuthenticatorPayload,
   buildSetOperatorAccessPayload,
   buildReviewTripPayload,
   newRequestId,
@@ -322,6 +323,11 @@ export async function decideCommercialAgreement(input: { requestId: string; agre
 
 export async function setOperatorAccess(input: { uid: string; roleId: string; status: string; reason: string; actorUid?: string | null }) {
   return call<{ uid: string; roleId: string; status: string }>(legacy(), "setOperatorAccess", buildSetOperatorAccessPayload(input));
+}
+
+/** resetOperatorAuthenticator (us-central1, Platform Owner): clears a lost authenticator and signs the operator out. */
+export async function resetOperatorAuthenticator(input: { uid: string; reason: string; actorUid?: string | null }) {
+  return call<{ uid: string; removedFactors: number }>(legacy(), "resetOperatorAuthenticator", buildResetOperatorAuthenticatorPayload(input));
 }
 
 export interface SetLegalHoldResult { holdId: string; status: "active" | "released"; version: number }

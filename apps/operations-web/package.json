@@ -2,7 +2,7 @@
   "name": "operations-web",
   "version": "0.1.0",
   "private": true,
-  "description": "Experience OS \u2014 Operations Console (Super Admin governance, Firebase-backed)",
+  "description": "Experience OS — Operations Console (Super Admin governance, Firebase-backed)",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -36,6 +36,7 @@
     "vitest": "^4.1.10"
   },
   "overrides": {
-    "postcss": "$postcss"
+    "postcss": "$postcss",
+    "@grpc/grpc-js": "^1.14.7"
   }
 }

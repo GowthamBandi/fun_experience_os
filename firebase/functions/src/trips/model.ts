@@ -487,10 +487,10 @@ export function contentOf(trip: Json): TripDraftWire {
   return { ...(c as TripDraftWire), departures: [] };
 }
 
-/** Booking reference shown to travellers and organizers, e.g. "PLS-TR-48K2". */
+/** Booking reference shown to travellers and organizers, e.g. "CHZ-TR-48K2" (before the rename to Chozo: "PLS-TR-…"). */
 export function tripReference(random: (n: number) => number): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code = "";
   for (let i = 0; i < 4; i++) code += chars[random(chars.length)];
-  return `PLS-TR-${code}`;
+  return `CHZ-TR-${code}`;
 }

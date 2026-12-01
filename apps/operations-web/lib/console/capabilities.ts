@@ -84,6 +84,7 @@ export const CALLABLE_CAPABILITY = {
   proposeCommercialAgreement: "governance.decide",
   decideCommercialAgreement: "governance.decide",
   setOperatorAccess: "access.manage",
+  resetOperatorAuthenticator: "access.manage",
   setLegalHold: "governance.decide",
   reviewTrip: "governance.decide",
   respondSupportRequest: "governance.decide",

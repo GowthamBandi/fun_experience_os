@@ -55,12 +55,13 @@ describe("role → capability matrix", () => {
 describe("callable parity with the backend", () => {
   it("every requireAdmin callable is allowed for exactly platform-owner and super-admin", () => {
     for (const callable of Object.keys(CALLABLE_CAPABILITY) as ConsoleCallable[]) {
-      if (["setOperatorAccess", "revealPayoutAccount", "setPayoutTaxes", "buildPayoutFile"].includes(callable)) continue;
+      if (["setOperatorAccess", "resetOperatorAuthenticator", "revealPayoutAccount", "setPayoutTaxes", "buildPayoutFile"].includes(callable)) continue;
       expect(rolesAllowedFor(callable)).toEqual(["platform-owner", "super-admin"]);
     }
   });
-  it("setOperatorAccess is platform-owner only", () => {
+  it("setOperatorAccess and resetOperatorAuthenticator are platform-owner only", () => {
     expect(rolesAllowedFor("setOperatorAccess")).toEqual(["platform-owner"]);
+    expect(rolesAllowedFor("resetOperatorAuthenticator")).toEqual(["platform-owner"]);
   });
   it("revealPayoutAccount, setPayoutTaxes and buildPayoutFile are platform-owner only (the server checks roleId too)", () => {
     for (const c of ["revealPayoutAccount", "setPayoutTaxes", "buildPayoutFile"] as const) expect(rolesAllowedFor(c)).toEqual(["platform-owner"]);

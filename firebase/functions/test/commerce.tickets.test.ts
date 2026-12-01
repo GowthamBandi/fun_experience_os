@@ -147,7 +147,7 @@ describe("scanTicket", () => {
   test("the reference printed on the pass checks in one spot per entry, typed in any case or spacing", async () => {
     const s = await setup();
     const ref = (await getDoc<{ reference: string }>(`bookings/${s.booking.bookingId}`))!.reference;
-    expect(ref).toMatch(/^PLS-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/);
+    expect(ref).toMatch(/^CHZ-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/);
     for (const t of s.booking.ticketIds) expect((await getDoc<{ reference: string }>(`tickets/${t}`))!.reference).toBe(ref);
 
     const reqId = rid();
@@ -157,7 +157,7 @@ describe("scanTicket", () => {
     // A retry of the same request admits nobody new.
     expect(await scan(s.scanner, s.eventId, ref, reqId)).toEqual(first);
 
-    const second = await scan(s.scanner, s.eventId, ref.replace("PLS-", ""));
+    const second = await scan(s.scanner, s.eventId, ref.replace("CHZ-", ""));
     expect(second.result).toBe("checked-in");
     expect(second.ticket!.spotsLabel).toBe("Spot 2 of 2");
 

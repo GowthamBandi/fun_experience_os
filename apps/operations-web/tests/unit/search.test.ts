@@ -9,6 +9,7 @@ describe("classifyQuery", () => {
   });
   it("detects booking references", () => {
     expect(classifyQuery("pls-7hk2qx")).toEqual({ kind: "reference", value: "PLS-7HK2QX" });
+    expect(classifyQuery("chz-7hk2qx")).toEqual({ kind: "reference", value: "CHZ-7HK2QX" });
   });
   it("detects document ids", () => {
     expect(classifyQuery("wD6QcJ9C3nqQFjNwa1cLLqAj4kCQ").kind).toBe("id");

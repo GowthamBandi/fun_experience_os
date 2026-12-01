@@ -12,7 +12,7 @@
  *     scanRequestId returns the same `checked-in`; any other second scan is
  *     `already-used` with the first check-in time.
  *
- * A typed booking reference (`PLS-XXXXXX`, printed on the pass) is the door
+ * A typed booking reference (`CHZ-XXXXXX`, or `PLS-XXXXXX` on passes from before the rename, printed on the pass) is the door
  * fallback when a QR won't scan. Steps 1–2 are the same; the reference is
  * looked up among THIS event's tickets only (another event's reference is
  * `invalid`, revealing nothing), and each entry admits the next valid spot of
@@ -28,7 +28,7 @@ import { requirePermission, actorRole } from "../access/permissions";
 import type { EventDoc } from "../bookings/reserveSeat";
 import { C, RATE_LIMITS } from "./config";
 import { iso, ticketRef } from "./shared";
-import { parseBookingReference, parseTicketPayload, verifyTicketSignature, type TicketDoc } from "./tickets";
+import { parseBookingReferences, parseTicketPayload, verifyTicketSignature, type TicketDoc } from "./tickets";
 
 export type ScanResult = "checked-in" | "already-used" | "cancelled" | "refunded" | "expired" | "wrong-event" | "invalid";
 
@@ -71,9 +71,9 @@ export async function scanTicket(
 
   const parsed = parseTicketPayload(input.payload);
   if (!parsed) {
-    const reference = parseBookingReference(input.payload);
-    if (!reference) return rejected("invalid", null);
-    return scanReference(scannerUid, role, event, input, reference, rejected);
+    const references = parseBookingReferences(input.payload);
+    if (!references) return rejected("invalid", null);
+    return scanReference(scannerUid, role, event, input, references, rejected);
   }
 
   const tSnap = await ticketRef(parsed.ticketId).get();
@@ -139,16 +139,20 @@ async function scanReference(
   role: string,
   event: EventDoc,
   input: { requestId: string; eventId: string },
-  reference: string,
+  references: string[],
   rejected: (result: ScanResult, ticketId: string | null) => Promise<ScanResponse>
 ): Promise<ScanResponse> {
-  const found = await db()
-    .collection(C.tickets)
-    .where("eventId", "==", input.eventId)
-    .where("reference", "==", reference)
-    .limit(20)
-    .get();
-  if (found.empty) return rejected("invalid", null);
+  let found: FirebaseFirestore.QuerySnapshot | null = null;
+  for (const reference of references) {
+    found = await db()
+      .collection(C.tickets)
+      .where("eventId", "==", input.eventId)
+      .where("reference", "==", reference)
+      .limit(20)
+      .get();
+    if (!found.empty) break;
+  }
+  if (!found || found.empty) return rejected("invalid", null);
 
   return db().runTransaction(async (tx: Transaction): Promise<ScanResponse> => {
     const snaps = await Promise.all(found.docs.map((d) => tx.get(d.ref)));

@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
-import { ShieldCheck, SlidersHorizontal, UserPlus } from "lucide-react";
+import { KeyRound, ShieldCheck, SlidersHorizontal, UserPlus } from "lucide-react";
 import { Avatar, Badge, Button, Card, CopyIdPill, DataTable, Drawer, Empty, ErrorState, PageHeader, SkeletonRows, Truncated, type Column } from "@/components/pulse";
 import { PageContainer } from "@/components/shell/PageContainer";
 import { Age, DecisionSheet, Field, Fields, Gone, Note, SectionTitle, When, type DecisionSpec } from "@/components/money/MoneyBits";
@@ -13,7 +13,7 @@ import { CALLABLE_CAPABILITY, ROLE_LABEL, can } from "@/lib/console/capabilities
 import { APPLY_NOTE, ROLE_BLURB, ROLE_TONE, STATUS_TONE, operatorConsequence, operatorCounts, planOperatorChange, toOperatorRow, type OperatorRow } from "@/lib/control";
 import { CONFIRM_PHRASES } from "@/lib/console/actions";
 import { cn } from "@/lib/format";
-import { setOperatorAccess } from "@/lib/governance-api";
+import { resetOperatorAuthenticator, setOperatorAccess } from "@/lib/governance-api";
 import { useNow } from "@/lib/hooks";
 import { useGovernanceCollection } from "@/lib/use-governance";
 import { useSearchParamSetter } from "@/lib/use-search-param";
@@ -203,6 +203,7 @@ function OperatorDrawer({
   onClose: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [nextRole, setNextRole] = useState<OperatorRole | null>(null);
   const [nextStatus, setNextStatus] = useState<OperatorStatus>("active");
   const self = !!row && !!selfUid && row.id === selfUid;
@@ -242,6 +243,22 @@ function OperatorDrawer({
           execute: async (_requestId, reason) => {
             const result = await setOperatorAccess({ uid: row.id, roleId: plan.roleId ?? "", status: plan.status, reason, actorUid });
             return { tone: "ok", title: `Access updated · ${row.name}`, body: `${ROLE_LABEL[result.roleId as OperatorRole] ?? result.roleId}, ${result.status}. ${APPLY_NOTE}` };
+          },
+        }
+      : null;
+
+  const resetSpec: DecisionSpec | null =
+    row && resetting && !self
+      ? {
+          idKey: decisionKey("operator", "reset-authenticator", row.id),
+          title: `Reset ${row.name}'s authenticator?`,
+          consequence: `Removes the authenticator app from ${row.name}'s account and signs them out everywhere. At their next console sign-in they set up a new one. Only do this after confirming who they are (video call or in person): anyone who can sign in to their email could then enrol their own authenticator.`,
+          confirmLabel: "Reset authenticator",
+          tone: "danger",
+          reasonMin: 10,
+          execute: async (_requestId, reason) => {
+            const result = await resetOperatorAuthenticator({ uid: row.id, reason, actorUid });
+            return { tone: "ok", title: `Authenticator reset · ${row.name}`, body: `${result.removedFactors} factor(s) removed and every session signed out. They set up a new authenticator at their next sign-in.` };
           },
         }
       : null;
@@ -292,10 +309,28 @@ function OperatorDrawer({
               )}
               {self && canManage ? <p className="text-[12px] text-text-3">You can&rsquo;t change your own role or suspend or disable yourself. Ask another Platform Owner.</p> : null}
             </section>
+            {canManage ? (
+              <section aria-label="Authenticator" className="flex flex-col gap-3">
+                <SectionTitle>Authenticator</SectionTitle>
+                {self ? (
+                  <p className="text-[12px] text-text-3">Lost your own authenticator? Another Platform Owner can reset it here. If you are the only one, the project owner runs <code>npm run reset:operator-authenticator</code>.</p>
+                ) : (
+                  <>
+                    <p className="text-[12px] text-text-3">For an operator who lost their phone or deleted the authenticator app.</p>
+                    <div>
+                      <Button variant="ghost" icon={<KeyRound />} onClick={() => setResetting(true)}>
+                        Reset authenticator
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </section>
+            ) : null}
           </div>
         )}
       </Drawer>
       <DecisionSheet spec={spec} book={book} onClose={() => setEditing(false)} />
+      <DecisionSheet spec={resetSpec} book={book} onClose={() => setResetting(false)} />
     </>
   );
 }

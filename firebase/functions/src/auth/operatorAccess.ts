@@ -67,3 +67,56 @@ export const setOperatorAccess = functions.runWith({ enforceAppCheck: process.en
     throw new functions.https.HttpsError(domain.httpsCode as functions.https.FunctionsErrorCode, domain.operatorMessage, domain.toOperatorPayload());
   }
 });
+
+function parseReset(data: unknown) {
+  if (!data || typeof data !== "object") throw invalidInput("The reset request is invalid.");
+  const value = data as Record<string, unknown>;
+  const uid = typeof value.uid === "string" ? value.uid.trim() : "";
+  const reason = typeof value.reason === "string" ? value.reason.trim() : "";
+  if (!/^[A-Za-z0-9_-]{8,128}$/.test(uid)) throw invalidInput("A valid user ID is required.");
+  if (reason.length < 10 || reason.length > 1000) throw invalidInput("A reason of 10-1000 characters is required.");
+  if (!isWellFormed(reason)) throw invalidInput("The reason contains invalid characters.");
+  return { uid, reason };
+}
+
+/**
+ * An operator lost their authenticator app (new phone, app deleted): the
+ * Platform Owner removes every second factor from the account and signs it
+ * out everywhere. At the next console sign-in the operator gets the one-time
+ * authenticator setup screen again. Only console operators can be reset, never
+ * yourself (a Platform Owner who lost their own phone uses
+ * firebase/scripts/reset-operator-authenticator.mjs with the project owner's
+ * login). Audited as access.operator-mfa-reset.
+ */
+export const resetOperatorAuthenticator = functions.runWith({ enforceAppCheck: process.env.FUNCTIONS_EMULATOR !== "true" }).https.onCall(async (data, context) => {
+  try {
+    const actor = requireActor(context);
+    if (actor.roleId !== "platform-owner") throw notPermitted("reset an operator's authenticator");
+    const command = parseReset(data);
+    if (command.uid === actor.uid) throw invalidInput("You can't reset your own authenticator here. Ask another Platform Owner, or use the reset script.");
+
+    const firestore = db();
+    const userRef = firestore.collection(COLLECTIONS.users).doc(command.uid);
+    const operator = await userRef.get();
+    const role = operator.data()?.roleId;
+    if (!operator.exists || !ROLES.includes(role)) throw invalidInput("Only console operators have an authenticator to reset.");
+
+    const auth = getAuth(app());
+    const user = await auth.getUser(command.uid);
+    const factors = user.multiFactor?.enrolledFactors ?? [];
+    await auth.updateUser(command.uid, { multiFactor: { enrolledFactors: null } });
+    await auth.revokeRefreshTokens(command.uid);
+
+    await firestore.collection(COLLECTIONS.auditEvents).add({
+      action: "access.operator-mfa-reset", actorUid: actor.uid, actorRoleId: actor.roleId,
+      resourceType: "user", resourceId: command.uid,
+      before: { factors: factors.map((f) => f.factorId) }, after: { factors: [] },
+      reason: command.reason, at: serverNow(), schemaVersion: 1,
+    });
+    return { uid: command.uid, removedFactors: factors.length };
+  } catch (error) {
+    logCallableFailure("resetOperatorAuthenticator", error, { uid: context.auth?.uid ?? null, correlationId: correlationIdOf(context) });
+    const domain = error instanceof DomainError ? error : new DomainError("INTERNAL", "The authenticator could not be reset.", { nextStep: "Try again. If this continues, contact platform engineering." });
+    throw new functions.https.HttpsError(domain.httpsCode as functions.https.FunctionsErrorCode, domain.operatorMessage, domain.toOperatorPayload());
+  }
+});

@@ -449,7 +449,7 @@ describe("settlement cycle and bank payout file", () => {
     expect(out).toMatchObject({ count: 1, totalMinor: 90_000 });
     const [header, row] = out.csv.trim().split("\n");
     expect(header).toBe("Beneficiary name,Account number,IFSC,UPI ID,Amount (INR),Payment reference,Narration");
-    expect(row).toMatch(/^Fixture Holder,001234567890,HDFC0001234,,900\.00,Chozo-/);
+    expect(row).toMatch(/^Fixture Holder,001234567890,HDFC0001234,,900\.00,CHOZO-/);
     const audit = await db().collection("auditEvents").where("action", "==", "payout.file-built").get();
     expect(audit.size).toBeGreaterThan(0);
   });

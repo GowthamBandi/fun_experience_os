@@ -13,6 +13,7 @@ import {
 } from "./model";
 import { redeemOrganizerCode as redeemOrganizerCodeService, submitOrganizerApplication as submitOrganizerApplicationService } from "./organizer";
 import { deleteMyAccount as deleteMyAccountService } from "./deletion";
+import { exportMyData as exportMyDataService } from "./dataExport";
 import { attachKycDocument as attachKycDocumentService, parseAttachKyc } from "./kycDocuments";
 import { myAccess as myAccessService, updateMyProfile as updateMyProfileService } from "./profile";
 import * as staff from "./staff";
@@ -23,6 +24,9 @@ const codes = { secrets: [SECRET_NAMES.codePepper] };
 export const updateMyProfile = callable((data, context) => updateMyProfileService(parseUpdateProfile(data), requirePhoneUser(context)));
 
 export const deleteMyAccount = callable((_data, context) => deleteMyAccountService(requirePhoneUser(context)));
+
+/** "Download my data": everything Chozo keeps about the caller, as JSON (DPDP right to access). */
+export const exportMyData = callable((_data, context) => exportMyDataService(requirePhoneUser(context)));
 
 export const myAccess = callable((_data, context) => myAccessService(requirePhoneUser(context)));
 

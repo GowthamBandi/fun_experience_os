@@ -5,9 +5,10 @@
  *   sig = base64url(HMAC-SHA256(TICKET_SIGNING_KEY, "PX1|ticketId|eventId|bookingId")).slice(0, 22)
  * (22 base64url chars = 132 bits). The payload carries no personal data.
  *
- * Booking reference: `PLS-XXXXXX` (6 random characters, no 0/O/1/I/L), made
+ * Booking reference: `CHZ-XXXXXX` (6 random characters, no 0/O/1/I/L), made
  * at reservation and copied onto every ticket of the booking. It is printed
- * on the pass so the door can type it when a QR won't scan.
+ * on the pass so the door can type it when a QR won't scan. Bookings made
+ * before the rename to Chozo (30 Nov 2026) carry `PLS-XXXXXX`; both are read.
  */
 
 import type { Transaction } from "firebase-admin/firestore";
@@ -17,8 +18,10 @@ import { C } from "./config";
 
 export const TICKET_PREFIX = "PX1";
 const PAYLOAD_RE = /^PX1\.([A-Za-z0-9]{20})\.([A-Za-z0-9_-]{22})$/;
-const REFERENCE_PREFIX = "PLS";
-const REFERENCE_RE = /^(?:PLS)?([23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6})$/;
+const REFERENCE_PREFIX = "CHZ";
+/** The prefix of references made before the rename (still valid on old passes). */
+const LEGACY_REFERENCE_PREFIX = "PLS";
+const REFERENCE_RE = /^(CHZ|PLS)?([23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6})$/;
 
 export type TicketStatus = "valid" | "used" | "cancelled" | "refunded" | "expired";
 
@@ -50,15 +53,22 @@ export function ticketPayload(ticketId: string, eventId: string, bookingId: stri
   return `${TICKET_PREFIX}.${ticketId}.${ticketSignature(ticketId, eventId, bookingId)}`;
 }
 
-/** A new random booking reference, e.g. "PLS-K7Q2MX". */
+/** A new random booking reference, e.g. "CHZ-K7Q2MX". */
 export function bookingReference(): string {
   return `${REFERENCE_PREFIX}-${generateCode(6)}`;
 }
 
-/** Canonical form of a typed reference ("pls k7q2mx" → "PLS-K7Q2MX"), or null. */
-export function parseBookingReference(input: unknown): string | null {
+/**
+ * The stored references a typed one can mean, most likely first, or null.
+ * "chz k7q2mx" → ["CHZ-K7Q2MX"]; "pls k7q2mx" → ["PLS-K7Q2MX"]; "k7q2mx"
+ * (no prefix) → ["CHZ-K7Q2MX", "PLS-K7Q2MX"].
+ */
+export function parseBookingReferences(input: unknown): string[] | null {
   const m = REFERENCE_RE.exec(normalizeCode(input));
-  return m ? `${REFERENCE_PREFIX}-${m[1]}` : null;
+  if (!m) return null;
+  const code = m[2]!;
+  if (m[1]) return [`${m[1]}-${code}`];
+  return [`${REFERENCE_PREFIX}-${code}`, `${LEGACY_REFERENCE_PREFIX}-${code}`];
 }
 
 /** Syntactic parse only; the signature is checked by `verifyTicketSignature`. */

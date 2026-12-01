@@ -105,7 +105,7 @@ export function CustomerSearch() {
               type="search"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="A name, 98765 43210, a customer ID or PLS-…"
+              placeholder="A name, 98765 43210, a customer ID or CHZ-…"
               autoComplete="off"
               spellCheck={false}
               autoFocus
@@ -150,7 +150,7 @@ export function CustomerSearch() {
               <Hash aria-hidden className="h-3.5 w-3.5" /> Customer ID
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <Ticket aria-hidden className="h-3.5 w-3.5" /> Booking reference PLS-XXXXXX
+              <Ticket aria-hidden className="h-3.5 w-3.5" /> Booking reference CHZ-XXXXXX
             </span>
           </p>
         </form>

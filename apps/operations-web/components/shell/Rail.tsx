@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type FocusEvent } from "react";
@@ -29,9 +30,7 @@ export function PulseMark({ className }: { className?: string }) {
         className,
       )}
     >
-      <svg width="26" height="18" viewBox="0 0 34 24">
-        <path d="M24.79 5.21A9.6 9.6 0 1 0 24.79 18.79" fill="none" stroke="#D9FF3F" strokeWidth="3.2" strokeLinecap="round" /><circle cx="24.79" cy="18.79" r="3.2" fill="#D9FF3F" />
-      </svg>
+      <Image src="/brand/chozo-mark.png" alt="" aria-hidden width={26} height={22} unoptimized className="shrink-0 object-contain" />
     </span>
   );
 }

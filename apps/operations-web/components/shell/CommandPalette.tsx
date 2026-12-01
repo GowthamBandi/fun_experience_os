@@ -224,11 +224,11 @@ function Palette({ onClose }: { onClose: () => void }) {
         <div id={`${id}-list`} role="listbox" aria-label="Results" className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
           {!trimmed ? (
             <div className="mx-2 mb-2 mt-1 rounded-control border border-dashed border-line px-4 py-3.5">
-              <p className="text-[13px] text-text-2">Try a phone number, PLS-XXXXXX, or an organizer name</p>
+              <p className="text-[13px] text-text-2">Try a phone number, CHZ-XXXXXX, or an organizer name</p>
               <div className="mt-2.5 flex flex-wrap gap-1.5">
                 {[
                   { icon: Phone, label: "Phone → customer" },
-                  { icon: Ticket, label: "PLS-XXXXXX → booking" },
+                  { icon: Ticket, label: "CHZ-XXXXXX → booking" },
                   { icon: Store, label: "Name → organizer, event" },
                   { icon: Hash, label: "Document ID → anything" },
                 ].map((h) => (
@@ -306,7 +306,7 @@ function Palette({ onClose }: { onClose: () => void }) {
               <p aria-hidden className="text-[28px]">🔍</p>
               <p className="mt-2 font-display text-[16px] font-bold text-text">No matches for “{trimmed}”</p>
               <p className="mt-1 text-[13px] text-text-3">
-                {entities ? "Names match from their first letters. Try a phone number, PLS-XXXXXX, or a document ID." : "Your role searches console pages only; organizers, events and people aren't available to it."}
+                {entities ? "Names match from their first letters. Try a phone number, CHZ-XXXXXX, or a document ID." : "Your role searches console pages only; organizers, events and people aren't available to it."}
               </p>
             </div>
           ) : null}

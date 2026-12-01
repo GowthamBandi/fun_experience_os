@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { PhoneFrame } from "@/components/pulse";
 import { isHttpsUrl, linkTypeLabel, type NotificationForm } from "@/lib/notifications";
 
@@ -17,9 +18,7 @@ export function PushPreview({ form }: { form: NotificationForm }) {
           <div className="mt-8 overflow-hidden rounded-[22px] bg-[rgba(30,27,44,0.82)] p-3 shadow-[0_18px_40px_-18px_rgba(0,0,0,0.8)] backdrop-blur-[18px]">
             <div className="flex items-start gap-2.5">
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-[linear-gradient(135deg,#8E72FF,#6E4DFF)]">
-                <svg width="20" height="14" viewBox="0 0 34 24">
-                  <path d="M24.79 5.21A9.6 9.6 0 1 0 24.79 18.79" fill="none" stroke="#D9FF3F" strokeWidth="3.4" strokeLinecap="round" /><circle cx="24.79" cy="18.79" r="3.2" fill="#D9FF3F" />
-                </svg>
+                <Image src="/brand/chozo-mark.png" alt="" aria-hidden width={16} height={14} unoptimized className="shrink-0 object-contain" />
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline justify-between gap-2">
