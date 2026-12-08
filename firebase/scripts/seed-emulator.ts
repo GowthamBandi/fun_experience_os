@@ -721,7 +721,7 @@ function tripDraft(hostTripId: string, t: Json): Json {
     stays: [{ name: t.stay, type: "homestay", location: t.destination, nights: 2, note: "" }],
     vehicles: [{ type: "tempoTraveller", leg: "Return", model: "Urbania", seats: 17, ac: true, features: [] }],
     transport: "", diets: ["veg", "nonVeg"], foodNote: "",
-    pickups: t.pickups, drops: [t.pickups[0]],
+    pickups: t.pickups, drops: [{ ...t.pickups[0], id: "d1", time: "6:00 AM" }],
     reportingNote: "", returnNote: "", goodies: [], rules: ["No alcohol in the vehicle"], luggageNote: "", bookingCutoffDays: 2,
     bestSeason: "", altitude: "", difficulty: "light", gender: "open", ageMin: 18, ageMax: null, groupMin: 4, groupMax: 14,
     departures: [

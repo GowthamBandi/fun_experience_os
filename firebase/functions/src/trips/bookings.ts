@@ -331,10 +331,21 @@ export async function reserveTripSeatsCommand(uid: string, data: unknown) {
     if (dropId !== null && !c.drops.some((p) => p.id === dropId)) throw new DomainError("INVALID_INPUT", "Pick a drop point.");
     const known = new Set(c.addOns.map((a) => a.id));
     if (addOnIds.some((a) => !known.has(a))) throw new DomainError("INVALID_INPUT", "One of the add-ons isn't offered any more.");
+    // One unpaid hold per customer per departure, so nobody can block a whole
+    // date: a new reservation replaces this person's earlier hold (going back
+    // to change rooms or travellers), unless a payment for it is under way.
+    const mine = await tx.get(db().collection(T.tripBookings).where("customerUid", "==", uid));
+    const ownHolds = mine.docs
+      .map((x) => x.data() as TripBookingDoc)
+      .filter((b) => b.departureId === departureId && b.status === "held" && !!b.holdExpiresAt && b.holdExpiresAt.toMillis() > nowMs);
+    if (ownHolds.some((b) => b.openPaymentId)) {
+      throw new DomainError("CONFLICT", "You're already paying for seats on this date.", { nextStep: "Finish or cancel that payment first." });
+    }
     let seats: Json = dep;
+    for (const b of ownHolds) seats = { ...seats, ...release(seats, b.roomId, b.travellers) };
     let lapsed: TripBookingDoc[] = [];
-    if (capacityProblem(dep, room, travellers)) {
-      const r = await reclaimLapsedTripHolds(tx, departureId, dep, nowMs);
+    if (capacityProblem(seats, room, travellers)) {
+      const r = await reclaimLapsedTripHolds(tx, departureId, seats, nowMs);
       seats = r.counters;
       lapsed = r.lapsed;
       const problem = capacityProblem(seats, room, travellers);
@@ -349,7 +360,8 @@ export async function reserveTripSeatsCommand(uid: string, data: unknown) {
     });
     const charged = computeCharges(
       await chargesFor(tx, trip.orgId as string, "trips", { waived: trip.feesWaived === true }),
-      base.total * 100,
+      // On the trip price before GST, never on the tax (the app shows the same).
+      (base.total - base.gst) * 100,
       travellers
     );
     const quote = withCharges(base, charged.totalMinor / 100);
@@ -391,6 +403,14 @@ export async function reserveTripSeatsCommand(uid: string, data: unknown) {
       createdAt: now,
       updatedAt: now,
     };
+    for (const o of ownHolds) {
+      tx.update(tripBookingRef(o.id), { status: "expired", expiredAt: now, updatedAt: now });
+      writeAudit(tx, {
+        action: "trips.hold-expired", actorUid: uid, actorRole: "customer", resourceType: "tripBooking", resourceId: o.id,
+        orgId: o.orgId, before: { status: "held" }, after: { status: "expired", travellers: o.travellers, replacedBy: ref.id },
+        reason: "Replaced by the same customer's new reservation for this date.", requestId: rid,
+      });
+    }
     for (const l of lapsed) {
       tx.update(tripBookingRef(l.id), { status: "expired", expiredAt: now, updatedAt: now });
       writeAudit(tx, {

@@ -123,6 +123,23 @@ async function book(w: World, uid: string, over: Record<string, unknown> = {}) {
 const dep = async (id: string) => (await db().doc(`tripDepartures/${id}`).get()).data()!;
 const booking = async (id: string) => (await db().doc(`tripBookings/${id}`).get()).data()!;
 
+describe("one unpaid hold per customer per date", () => {
+  test("reserving again replaces the earlier hold and frees its seats; not while paying", async () => {
+    const w = await liveTrip();
+    const uid = uniq("cust");
+    const a = await call<{ bookingId: string }>(trips.reserveTripSeats, reserveInput(w, { travellers: 2 }), phoneCtx(uid));
+    const b = await call<{ bookingId: string }>(trips.reserveTripSeats, reserveInput(w, { travellers: 3 }), phoneCtx(uid));
+    expect((await booking(a.bookingId)).status).toBe("expired");
+    expect((await booking(b.bookingId)).status).toBe("held");
+    expect((await dep(w.d1)).seatsTaken).toBe(3);
+    // With a payment under way the earlier hold stays, and a new one is refused.
+    await call(trips.createTripPaymentOrder, { requestId: rid(), bookingId: b.bookingId }, phoneCtx(uid));
+    expect(await callCode(trips.reserveTripSeats, reserveInput(w), phoneCtx(uid))).toBe("CONFLICT");
+    // Someone else is unaffected.
+    await call(trips.reserveTripSeats, reserveInput(w), phoneCtx(uniq("cust")));
+  });
+});
+
 describe("organizer drafts and review", () => {
   test("save → submit → approve publishes the trip and its departures", async () => {
     const w = await liveTrip();
@@ -351,6 +368,10 @@ describe("live operations and the manifest", () => {
     await call(trips.setSalesClosed, { requestId: rid(), orgId: w.orgId, departureId: w.d1, closed: true }, lead);
     expect((await callErr(trips.reserveTripSeats, reserveInput(w), phoneCtx(uniq("cust")))).message).toMatch(/closed bookings/);
     const u = await call<{ recipients: number }>(trips.postDepartureUpdate, { requestId: rid(), orgId: w.orgId, departureId: w.d1, text: "Pickup moved to Gate 3", important: true }, lead);
+    // A captain's number is fine on a trip; links and UPI IDs are not.
+    await call(trips.postDepartureUpdate, { requestId: rid(), orgId: w.orgId, departureId: w.d1, text: "Captain Ravi: 98450 12345 if you are late" }, lead);
+    expect(await callCode(trips.postDepartureUpdate, { requestId: rid(), orgId: w.orgId, departureId: w.d1, text: "Pay the balance at bit.ly/xyz" }, lead)).toBe("INVALID_INPUT");
+    expect(await callCode(trips.postDepartureUpdate, { requestId: rid(), orgId: w.orgId, departureId: w.d1, text: "Send the balance to ravi@ybl" }, lead)).toBe("INVALID_INPUT");
     expect(u.recipients).toBe(1);
     const n = await db().collection("userNotifications").where("recipientUid", "==", cust).get();
     expect(n.docs.map((d) => d.data().kind)).toContain("trip-update");
@@ -894,16 +915,16 @@ describe("customer charges on trips", () => {
   test("charges go on top, are paid with the first payment, and never reach the organizer", async () => {
     const w = await chargedTrip();
     const cust = uniq("cust");
-    // 2 × ₹8,000 quad + 5% GST = ₹16,800; 2% = ₹336; + ₹200 → ₹536 of charges.
+    // 2 × ₹8,000 quad = ₹16,000 before GST; 2% = ₹320 (never on the GST); + ₹200 → ₹520 of charges.
     const r = await call<{ bookingId: string; amountDue: number }>(trips.reserveTripSeats, reserveInput(w), phoneCtx(cust));
-    expect(r.amountDue).toBe(4_000 + 536);
-    expect((await booking(r.bookingId)).quote).toMatchObject({ charges: 536, total: 16_800 + 536, dueNow: 4_536 });
+    expect(r.amountDue).toBe(4_000 + 520);
+    expect((await booking(r.bookingId)).quote).toMatchObject({ charges: 520, total: 16_800 + 520, dueNow: 4_520 });
     await pay(cust, r.bookingId);
     const [initial] = await paymentsOf(r.bookingId);
-    expect(initial).toMatchObject({ amountMinor: 453_600, chargesMinor: 53_600, refundableChargesMinor: 33_600, commissionMinor: commissionFor(400_000, BPS) });
+    expect(initial).toMatchObject({ amountMinor: 452_000, chargesMinor: 52_000, refundableChargesMinor: 32_000, commissionMinor: commissionFor(400_000, BPS) });
     const entries = await ledgerOf(r.bookingId);
     expectBalanced(entries);
-    expect(sum(entries, "platform_charges", "credit")).toBe(53_600);
+    expect(sum(entries, "platform_charges", "credit")).toBe(52_000);
     expect(sum(entries, "organizer_payable", "credit")).toBe(400_000 - commissionFor(400_000, BPS));
 
     // The balance is ticket money only.
@@ -926,19 +947,19 @@ describe("customer charges on trips", () => {
     await call(trips.cancelTripBooking, { requestId: rid(), bookingId: ra.bookingId }, phoneCtx(a));
     const days = Math.floor(((await booking(ra.bookingId)).departureStart.toMillis() - Date.now()) / DAY);
     const pct = refundPercent("standard", days);
-    const expected = Math.round((4_000 * pct) / 100) + Math.round((336 * pct) / 100);
+    const expected = Math.round((4_000 * pct) / 100) + Math.round((320 * pct) / 100);
     expect((await booking(ra.bookingId)).refund).toBe(expected);
     const ea = await ledgerOf(ra.bookingId);
     expectBalanced(ea);
     // The ₹200 booking fee is never refunded to a customer who cancels.
-    expect(sum(ea, "platform_charges", "credit") - sum(ea, "platform_charges", "debit")).toBe(53_600 - Math.round((336 * pct) / 100) * 100);
+    expect(sum(ea, "platform_charges", "credit") - sum(ea, "platform_charges", "debit")).toBe(52_000 - Math.round((320 * pct) / 100) * 100);
 
     await call(trips.cancelDeparture, { requestId: rid(), orgId: w.orgId, departureId: w.d1, reason: "Landslide on the ghat road" }, phoneCtx(w.owner));
-    expect((await booking(rb.bookingId)).refund).toBe(4_536);
+    expect((await booking(rb.bookingId)).refund).toBe(4_520);
     const eb = await ledgerOf(rb.bookingId);
     expectBalanced(eb);
     expect(sum(eb, "platform_charges", "credit") - sum(eb, "platform_charges", "debit")).toBe(0);
     const refunds = (await db().collection("tripRefunds").where("bookingId", "==", rb.bookingId).get()).docs.map((d) => d.data());
-    expect(refunds).toEqual([expect.objectContaining({ amountMinor: 453_600, chargesMinor: 53_600 })]);
+    expect(refunds).toEqual([expect.objectContaining({ amountMinor: 452_000, chargesMinor: 52_000 })]);
   });
 });
