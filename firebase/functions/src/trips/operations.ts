@@ -10,7 +10,8 @@
  * booking) and `tickets.scan` to mark travellers as boarded.
  */
 
-import { precondition } from "../platform/errors";
+import { DomainError, precondition } from "../platform/errors";
+import { contactProblem } from "../platform/contactText";
 import { C } from "../commerce/config";
 import { Timestamp, db } from "../platform/firestore";
 import { writeAudit } from "../platform/audit";
@@ -234,6 +235,8 @@ export function postDepartureUpdateCommand(uid: string, data: unknown) {
     text: str(d.text, "Message", 5, 1000),
     important: d.important === undefined ? false : bool(d.important, "important"),
   }), async (tx, now, { a: { departureId, text, important }, orgId, rid, role }) => {
+    const problem = contactProblem(text, "trip updates", { allowPhone: true });
+    if (problem) throw new DomainError("INVALID_INPUT", problem);
     const dep = await departureFor(tx, orgId, departureId);
     const travellers = await tx.get(db().collection(T.tripTravellers).where("departureId", "==", departureId));
     const ref = db().collection(T.tripUpdates).doc();

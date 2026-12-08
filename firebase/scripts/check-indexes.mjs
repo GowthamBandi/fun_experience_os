@@ -84,6 +84,7 @@ export const QUERIES = [
   Q("B24", "backend", "tickets", ["eventId", "reference"], null, [], ["firebase/functions/src/commerce/scan.ts", `.where("reference", "==", reference)`]),
   Q("B25", "backend", "refunds", ["orgId", "status(in)"], null, [], ["firebase/functions/src/commerce/settlements.ts", `.where("status", "in", ["requested", "under-review"])`], "Settlement build holds back bookings with an open refund request."),
   // Trips (firebase/functions/src/trips; `T` is trips/refs.ts).
+  Q("BT14", "backend", "tripBookings", ["customerUid"], null, [], ["firebase/functions/src/trips/bookings.ts", `collection(T.tripBookings).where("customerUid", "==", uid)`], "reserveTripSeats: this customer's own holds on the date (automatic single-field index)"),
   Q("BT01", "backend", "tripBookings", ["status"], "holdExpiresAt", [], ["firebase/functions/src/trips/bookings.ts", `.where("holdExpiresAt", "<=", now)`]),
   Q("BT02", "backend", "tripPayments", ["bookingId"], null, [], ["firebase/functions/src/trips/bookings.ts", `tripPayments).where("bookingId"`]),
   Q("BT03", "backend", "tripRefunds", ["status"], null, [], ["firebase/functions/src/trips/bookings.ts", `tripRefunds).where("status"`]),
