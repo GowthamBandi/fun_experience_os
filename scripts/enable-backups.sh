@@ -10,7 +10,7 @@ set -euo pipefail
 ENV_NAME="${1:-}"
 case "$ENV_NAME" in staging|production) ;; *) echo "usage: $0 staging|production" >&2; exit 2 ;; esac
 cd "$(dirname "$0")/.."
-PROJECT_ID="$(node -e 'const p=require("./.firebaserc").projects||{};process.stdout.write(p[process.argv[1]]||"")' "$ENV_NAME")"
+PROJECT_ID="$(node -e 'const p=JSON.parse(require("fs").readFileSync(".firebaserc","utf8")).projects||{};process.stdout.write(p[process.argv[1]]||"")' "$ENV_NAME")"
 [[ -n "$PROJECT_ID" ]] || { echo "ABORT: no \"$ENV_NAME\" alias in .firebaserc" >&2; exit 1; }
 
 # Production keeps 14 weeks of daily backups (the Firestore maximum); staging 2 weeks.

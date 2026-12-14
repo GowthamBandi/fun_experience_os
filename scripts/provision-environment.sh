@@ -21,7 +21,7 @@ case "$ENV_NAME" in staging|production) ;; *) echo "usage: $0 staging|production
 cd "$(dirname "$0")/.."
 
 node scripts/check-release-guardrails.mjs >/dev/null
-PROJECT_ID="$(node -e 'const p=require("./.firebaserc").projects||{};process.stdout.write(p[process.argv[1]]||"")' "$ENV_NAME")"
+PROJECT_ID="$(node -e 'const p=JSON.parse(require("fs").readFileSync(".firebaserc","utf8")).projects||{};process.stdout.write(p[process.argv[1]]||"")' "$ENV_NAME")"
 [[ -n "$PROJECT_ID" ]] || { echo "ABORT: no \"$ENV_NAME\" alias in .firebaserc (firebase use --add)" >&2; exit 1; }
 REGION="asia-south1"
 echo "== Provisioning $ENV_NAME ($PROJECT_ID)"

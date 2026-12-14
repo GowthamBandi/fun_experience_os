@@ -24,7 +24,7 @@ cd "$(dirname "$0")/.."
 node scripts/check-release-guardrails.mjs
 npm run -s check:indexes
 
-PROJECT_ID="$(node -e 'const p=require("./.firebaserc").projects||{};process.stdout.write(p[process.argv[1]]||"")' "$ENV_NAME")"
+PROJECT_ID="$(node -e 'const p=JSON.parse(require("fs").readFileSync(".firebaserc","utf8")).projects||{};process.stdout.write(p[process.argv[1]]||"")' "$ENV_NAME")"
 if [[ -z "$PROJECT_ID" ]]; then
   echo "ABORT: .firebaserc has no \"$ENV_NAME\" alias. Add it with: firebase use --add (see docs/runbooks/ENVIRONMENTS_AND_DEPLOYMENT.md)" >&2
   exit 1
