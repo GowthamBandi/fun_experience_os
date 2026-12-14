@@ -14,7 +14,7 @@ Your Firebase / Google Cloud account: **frameingos@gmail.com**. Repositories:
 
 | # | Decision | Default prepared | Where it's used |
 | --- | --- | --- | --- |
-| D1 | **App id / bundle id.** It can never change after the first store upload. | `app.pulse.experience` (Android and iOS) | `exprerience_os/android/app/build.gradle.kts`, `ios/Runner.xcodeproj`. To change it, see `exprerience_os/docs/RELEASE_CHECKLIST.md` §0 |
+| D1 | **App id / bundle id.** It can never change after the first store upload. | `app.chozo` (Android and iOS) | `exprerience_os/android/app/build.gradle.kts`, `ios/Runner.xcodeproj`. To change it, see `exprerience_os/docs/RELEASE_CHECKLIST.md` §0 |
 | D2 | **Firebase project ids** for staging and production. The staging id must contain `staging`, `dev` or `test`; the production id must not. | none (never guessed) | `.firebaserc`, build defines |
 | D3 | **Console domain**, e.g. `ops.<your-domain>` | none | App Hosting, Auth authorized domains, reCAPTCHA key |
 | D4 | **Brand art:** optional. Icons, notification glyph and launch screens are generated from the in-app heartbeat mark (`exprerience_os/tool/app_icon/generate_icons.py`); replace only if a designer supplies new art. | heartbeat mark (done) | `exprerience_os/docs/RELEASE_CHECKLIST.md` H10 |
@@ -30,7 +30,7 @@ Your Firebase / Google Cloud account: **frameingos@gmail.com**. Repositories:
 | F2 | Add the alias | terminal in `fun_experience_os` | `firebase use --add` → alias `staging` / `production` (see `.firebaserc.example`) | guardrails check alias naming | `node scripts/check-release-guardrails.mjs` | "passed" |
 | F3 | Provision APIs, Firestore (asia-south1), internal secrets | terminal | `gcloud auth login && firebase login`, then `scripts/provision-environment.sh <env>` | the script (idempotent; generates `CODE_PEPPER` and `TICKET_SIGNING_KEY`, never overwrites them) | rerun the script | every step says "exists" |
 | F4 | **Authentication:** enable **Phone** and **Email/Password**. Add test phone numbers (staging only). Authorized domains: the console domain (D3) and its `*.hosted.app` domain. | Firebase → Authentication → Sign-in method / Settings | numbers such as `+91 90000 00001` / `123456` | the app and console already use exactly these providers | sign in to PULSE with the test number | OTP accepted |
-| F5 | **Register apps:** Android `app.pulse.experience`, iOS `app.pulse.experience`, Web "Operations Console" | Firebase → Project settings → Your apps | SHA-256 fingerprints (G3) | build defines and config file locations are documented | download `google-services.json` and `GoogleService-Info.plist` | files present locally (gitignored, never committed) |
+| F5 | **Register apps:** Android `app.chozo`, iOS `app.chozo`, Web "Operations Console" | Firebase → Project settings → Your apps | SHA-256 fingerprints (G3) | build defines and config file locations are documented | download `google-services.json` and `GoogleService-Info.plist` | files present locally (gitignored, never committed) |
 | F6 | **App Check:** Android → Play Integrity; iOS → App Attest (+ DeviceCheck key); Web → reCAPTCHA Enterprise site key (created on the console domain) | Firebase → App Check | site key → `apps/operations-web/apphosting.<env>.yaml` `NEXT_PUBLIC_RECAPTCHA_ENTERPRISE_SITE_KEY` | the app activates App Check automatically in staging/production; every callable enforces it | App Check → Metrics | verified requests ≈ 100% before you press **Enforce** |
 | F7 | **Cloud Messaging:** upload the APNs auth key (A3) | Firebase → Project settings → Cloud Messaging → Apple app | `.p8`, key id, team id | push registration, routing and token cleanup are built | send a test message from the Firebase console to a staging device | notification shown (also with the app closed) |
 | F8 | **Backups:** PITR plus daily scheduled backups; Storage versioning | terminal | `scripts/enable-backups.sh <env>`, then `gcloud storage buckets update gs://<bucket> --versioning --soft-delete-duration=30d` | the script and `docs/runbooks/BACKUP_AND_RECOVERY.md` | the script's closing "Verify" output | `POINT_IN_TIME_RECOVERY_ENABLED` and one daily schedule |
@@ -47,7 +47,7 @@ Your Firebase / Google Cloud account: **frameingos@gmail.com**. Repositories:
 | # | Action | Where | Already prepared | Verify |
 | --- | --- | --- | --- | --- |
 | G1 | Create the **upload keystore** and keep it in a password manager, with access for two people | terminal: `keytool -genkey -v -keystore ~/pulse-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload` | `android/key.properties.example`. Release builds fail without a key; they never fall back to debug signing | `keytool -list -v -keystore ~/pulse-upload.jks` |
-| G2 | Create the app `app.pulse.experience`, enrol in Play App Signing, complete Data safety, content rating, target audience and privacy URL (L1) | Play Console | release checklist H2 | app appears in the Play Console |
+| G2 | Create the app `app.chozo`, enrol in Play App Signing, complete Data safety, content rating, target audience and privacy URL (L1) | Play Console | release checklist H2 | app appears in the Play Console |
 | G3 | Register **SHA-256** fingerprints (App signing key and upload key) in **both** Firebase Android apps; debug key in staging only | Play Console → App integrity; Firebase → Android app | release checklist H3 | Phone OTP works on a Play-installed build |
 | G4 | Link the Play Integrity API to the Google Cloud project | Play Console → App integrity | App Check wiring | App Check metrics show Play Integrity verdicts |
 
@@ -55,7 +55,7 @@ Your Firebase / Google Cloud account: **frameingos@gmail.com**. Repositories:
 
 | # | Action | Where | Already prepared | Verify |
 | --- | --- | --- | --- | --- |
-| A1 | Apple Developer Program membership; App ID `app.pulse.experience` with **Push Notifications** and **App Attest** | developer.apple.com | `ios/Runner/Runner.entitlements` | Xcode shows no capability errors |
+| A1 | Apple Developer Program membership; App ID `app.chozo` with **Push Notifications** and **App Attest** | developer.apple.com | `ios/Runner/Runner.entitlements` | Xcode shows no capability errors |
 | A2 | Set your **Team** in Xcode (Runner → Signing & Capabilities); create the App Store Connect record | Xcode, App Store Connect | iOS 15 minimum and `Podfile` | `flutter build ipa` succeeds |
 | A3 | Create the **APNs auth key** (`.p8`) and upload it to Firebase (F7) | developer.apple.com → Keys | push code | test push arrives |
 | A4 | Add the iOS **Encoded App ID** URL scheme (Phone Auth reCAPTCHA fallback) for staging and production | `ios/Runner/Info.plist` `CFBundleURLSchemes` | release checklist H8 | OTP works on a device without silent push |
