@@ -58,7 +58,7 @@ Your Firebase / Google Cloud account: **frameingos@gmail.com**. Repositories:
 | A1 | Apple Developer Program membership; App ID `app.chozo` with **Push Notifications** and **App Attest** | developer.apple.com | `ios/Runner/Runner.entitlements` | Xcode shows no capability errors |
 | A2 | Set your **Team** in Xcode (Runner → Signing & Capabilities); create the App Store Connect record | Xcode, App Store Connect | iOS 15 minimum and `Podfile` | `flutter build ipa` succeeds |
 | A3 | Create the **APNs auth key** (`.p8`) and upload it to Firebase (F7) | developer.apple.com → Keys | push code | test push arrives |
-| A4 | Add the iOS **Encoded App ID** URL scheme (Phone Auth reCAPTCHA fallback) for staging and production | `ios/Runner/Info.plist` `CFBundleURLSchemes` | release checklist H8 | OTP works on a device without silent push |
+| A4 | iOS **Encoded App ID** URL scheme (Phone Auth): now added by the app's build from `FIREBASE_APP_ID`. Only check it's in the production archive | built `Runner.app/Info.plist` `CFBundleURLSchemes` | release checklist H8 | "Get OTP" doesn't crash on iPhone |
 
 ## 4. Razorpay / payments (the only payments work left)
 
