@@ -1,6 +1,7 @@
 {
   "projects": {
     "development": "demo-experience-os",
-    "staging": "experience-os-staging"
+    "staging": "experience-os-staging",
+    "production": "chozo-app"
   }
 }
