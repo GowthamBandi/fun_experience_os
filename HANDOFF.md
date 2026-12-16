@@ -31,6 +31,12 @@ Organizer status now matters everywhere: **paused** = runs existing bookings, se
 Deploy (when approved): all functions (permissions changed), `storage.rules`, plus the new scheduled `rewrapPayoutSecrets`; `submitOrganizerApplication` now binds `CODE_PEPPER`.
 App follow-ups: the privacy policy needs a line on keeping a one-way hash of a rejected applicant's phone for 12 months; consider asking for a recent sign-in before changing the payout account.
 
+## Door and checkout reliability (16 Dec 2026, branch `claude/door-reliability`, stacked on `claude/privacy-data`)
+
+Passes show a code that changes every 30 seconds (screenshots go stale) and work with no signal; scanners download the event's door list and keep checking people in offline, syncing when the signal is back (first check-in wins, clashes are audited). The minimum build and maintenance switch are now enforced by every callable, not only by the app. Trips with no booking amount are paid in full. The share page shows "Sold out" and "Verified" truthfully. Details: `docs/API_CONTRACT.md` → "At the door, app updates and maintenance".
+
+Deploy (when approved): all functions (the retention job now needs `TICKET_SIGNING_KEY`), hosting from the app repo (new `apple-app-site-association` header; run `scripts/app-links.mjs hosting` first), with the app build `+2`. Before raising `minBuild` to 2, check `jobState/passKeyBackfill_v1.done` is true (older tickets need their pass key, or their holders keep showing fixed codes). The new door callables need no index.
+
 ## Privacy and personal data (16 Dec 2026, branch `claude/privacy-data`, stacked on `claude/marketplace-trust`)
 
 Events need sign-in, and who runs, created or cancelled an event (and why) moved to the team-only `eventPrivate` record. Staff no longer read bookings or tickets directly, and only the owner reads the organizer's legal record. Profiles can't be listed; names that pass for Chozo are refused. Bookings record what the customer ticked (required once the minimum build is raised to 2); the accepted Terms and Privacy Policy versions are stored. Account deletion clears much more (KYC of former hosts kept 5 years, then purged); if Storage is unavailable the account is still deleted and its identity files are queued for a retry by the retention job. A one-time clean-up moves older records. Details: `docs/API_CONTRACT.md` → "Privacy and personal data".

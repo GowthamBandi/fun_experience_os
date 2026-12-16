@@ -461,7 +461,8 @@ export function quoteTrip(input: {
     groupDiscount,
     gst,
     total,
-    dueNow: input.payInFull || deposit >= total ? total : deposit,
+    // No booking amount set (0) means there is no deposit option: pay in full.
+    dueNow: input.payInFull || deposit <= 0 || deposit >= total ? total : deposit,
   };
 }
 

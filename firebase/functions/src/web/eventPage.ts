@@ -9,6 +9,7 @@
 import * as functions from "firebase-functions/v1";
 import { db } from "../platform/firestore";
 import { cancellationSummary, resolveCancellation } from "../commerce/cancellation";
+import { EMPTY_OCCUPANCY, deriveCapacityLedger, type OccupancyCounters } from "../domain/capacity";
 
 type Json = Record<string, unknown>;
 
@@ -58,7 +59,11 @@ export type PageView =
       city: string;
       priceMinor: number;
       spotsLeft: number;
+      /** Booking closed by the organizer (status booking-closed). */
+      bookingClosed: boolean;
       hostName: string;
+      /** The host is verified and not paused or blocked. */
+      verified: boolean;
       policy: string;
     };
 
@@ -85,8 +90,18 @@ export function buildView(id: string, event: Json | null, experience: Json | nul
   const end = ms(event.endsAt) ?? start + 2 * 3600_000;
   const venue = (event.venue ?? {}) as Json;
   const cap = (event.capacity ?? {}) as Json;
-  const max = num(cap.maxPhysicalCapacity) - num(cap.blockedSlots);
-  const remaining = typeof event.remainingSellableCapacity === "number" ? event.remainingSellableCapacity : max;
+  // Live from the occupancy counters (the same engine that admits bookings).
+  const remaining = deriveCapacityLedger(
+    {
+      maxPhysicalCapacity: num(cap.maxPhysicalCapacity),
+      blockedSlots: num(cap.blockedSlots),
+      compSlots: num(cap.compSlots),
+      minParticipants: num(cap.minParticipants),
+      targetParticipants: num(cap.targetParticipants),
+    },
+    { ...EMPTY_OCCUPANCY, ...((event.occupancy ?? {}) as Partial<OccupancyCounters>) }
+  ).remainingSellableCapacity;
+  const orgStatus = str(organizer?.status, "active");
   const exp = experience ?? {};
   const happened = str(event.status) === "completed" || end <= nowMs;
   return {
@@ -102,7 +117,9 @@ export function buildView(id: string, event: Json | null, experience: Json | nul
     city: str(venue.city),
     priceMinor: Math.max(0, Math.trunc(num(event.priceMinor))),
     spotsLeft: Math.max(0, Math.trunc(remaining)),
-    hostName: str(organizer?.name, "a verified Chozo host"),
+    bookingClosed: str(event.status) === "booking-closed",
+    hostName: str(organizer?.name, "a Chozo host"),
+    verified: organizer?.verified === true && orgStatus === "active",
     policy: policyText(event, experience),
   };
 }
@@ -155,7 +172,7 @@ export function renderEventPage(view: PageView, site: Site): { status: number; h
   const cat = CATEGORIES[view.category] ?? CATEGORIES.social;
   const url = `${site.origin}/e/${view.id}`;
   const place = [view.area, view.city].filter(Boolean).join(", ");
-  const spots = view.spotsLeft === 0 ? "Sold out" : view.spotsLeft === 1 ? "1 spot left" : `${view.spotsLeft} spots left`;
+  const spots = view.bookingClosed ? "Bookings closed" : view.spotsLeft === 0 ? "Sold out" : view.spotsLeft === 1 ? "1 spot left" : `${view.spotsLeft} spots left`;
   const facts = [when(view.startsAtMs), place, price(view.priceMinor), view.kind === "open" ? spots : ""].filter(Boolean);
   const description = view.kind === "happened"
     ? `This one has happened — see what’s on next in ${view.city || "your city"} on Chozo.`
@@ -172,7 +189,7 @@ export function renderEventPage(view: PageView, site: Site): { status: number; h
     eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
     location: { "@type": "Place", name: view.venueName || place, address: { "@type": "PostalAddress", addressLocality: view.city, addressRegion: view.area, addressCountry: "IN" } },
     organizer: { "@type": "Organization", name: view.hostName },
-    offers: { "@type": "Offer", price: (view.priceMinor / 100).toFixed(2), priceCurrency: "INR", availability: view.spotsLeft > 0 ? "https://schema.org/InStock" : "https://schema.org/SoldOut", url },
+    offers: { "@type": "Offer", price: (view.priceMinor / 100).toFixed(2), priceCurrency: "INR", availability: view.spotsLeft > 0 && !view.bookingClosed ? "https://schema.org/InStock" : "https://schema.org/SoldOut", url },
     image: `${site.origin}/og/${view.category}.png`,
   };
   const body = `<header class="cover" style="--c:${cat.color}">
@@ -182,8 +199,9 @@ export function renderEventPage(view: PageView, site: Site): { status: number; h
 <main>
   <h1>${e(view.title)}</h1>
   ${view.tagline ? `<p class="tagline">${e(view.tagline)}</p>` : ""}
-  <p class="host">Hosted by <strong>${e(view.hostName)}</strong> <span class="verified">✓ Verified</span></p>
+  <p class="host">Hosted by <strong>${e(view.hostName)}</strong>${view.verified ? ` <span class="verified">✓ Verified</span>` : ""}</p>
   ${view.kind === "happened" ? `<p class="notice">This one has happened. Find what’s on next in the app.</p>` : ""}
+  ${view.kind === "open" && (view.spotsLeft === 0 || view.bookingClosed) ? `<p class="notice">${view.bookingClosed ? "Bookings are closed for this one." : "Sold out. Join the waitlist in the app, or find what else is on."}</p>` : ""}
   <dl class="facts">
     <div><dt>When</dt><dd>${e(when(view.startsAtMs))}</dd></div>
     <div><dt>Where</dt><dd>${e(view.venueName)}${view.venueName && place ? "<br>" : ""}${e(place)}</dd></div>
@@ -192,7 +210,7 @@ export function renderEventPage(view: PageView, site: Site): { status: number; h
   </dl>
   <p class="policy">${e(view.policy)}</p>
   <div class="actions">
-    <a class="cta" href="${e(intent)}">${view.kind === "open" ? "Join on Chozo" : "Open Chozo"}</a>
+    <a class="cta" href="${e(intent)}">${view.kind === "open" && view.spotsLeft > 0 && !view.bookingClosed ? "Join on Chozo" : "Open Chozo"}</a>
     <a class="ghost" href="${e(site.storeUrl)}">Get the app</a>
   </div>
   <p class="privacy">You join under an alias. Your number is never shown to anyone.</p>

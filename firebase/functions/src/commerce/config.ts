@@ -21,6 +21,9 @@ export const RATE_LIMITS = {
   confirmPayment: { limit: 30, windowSeconds: 600 },
   cancel: { limit: 20, windowSeconds: 600 },
   scan: { limit: 120, windowSeconds: 60 },
+  /** Offline door lists (commerce/door.ts): each holds the whole event's spots. */
+  doorList: { limit: 20, windowSeconds: 600 },
+  doorSync: { limit: 60, windowSeconds: 600 },
   /** Organizer discretionary refund requests (each lands in the admin queue). */
   refundRequest: { limit: 20, windowSeconds: 3600 },
   /**

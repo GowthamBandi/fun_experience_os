@@ -5,8 +5,13 @@
  *  1. rate limit per scanner;
  *  2. the scanner holds `tickets.scan` for THIS event (fresh membership read,
  *     so revocation is immediate) — otherwise NOT_PERMITTED;
- *  3. the QR signature — a forged/altered payload is `invalid` and writes
- *     nothing but an audit record;
+ *  3. the code — a forged/altered payload is `invalid` and writes nothing
+ *     but an audit record. The rotating code (`PX2`, commerce/tickets.ts)
+ *     must be current (about a minute either way): an old one is
+ *     `stale-code` (a screenshot). The fixed code (`PX1`) of older apps is
+ *     `outdated-pass` once the minimum app build reaches
+ *     ROTATING_PASS_REQUIRED_FROM_BUILD, unless that ticket has no pass key
+ *     yet (it can't show a rotating code);
  *  4. the ticket belongs to the scanned event — otherwise `wrong-event`;
  *  5. a transaction moves `valid → used` exactly once. A replay of the same
  *     scanRequestId returns the same `checked-in`; any other second scan is
@@ -28,9 +33,22 @@ import { requirePermission, actorRole } from "../access/permissions";
 import type { EventDoc } from "../bookings/reserveSeat";
 import { C, RATE_LIMITS } from "./config";
 import { iso, ticketRef } from "./shared";
-import { parseBookingReferences, parseTicketPayload, verifyTicketSignature, type TicketDoc } from "./tickets";
+import { liveAppConfig } from "../platform/appGate";
+import {
+  parseBookingReferences, parseRotatingPayload, parseTicketPayload, verifyRotating, verifyTicketSignature, type TicketDoc,
+} from "./tickets";
 
-export type ScanResult = "checked-in" | "already-used" | "cancelled" | "refunded" | "expired" | "wrong-event" | "invalid";
+export type ScanResult =
+  | "checked-in" | "already-used" | "cancelled" | "refunded" | "expired" | "wrong-event" | "invalid"
+  | "stale-code" | "outdated-pass";
+
+/** The first app build that shows rotating codes (pubspec `+<build>`). */
+export const ROTATING_PASS_REQUIRED_FROM_BUILD = 2;
+
+/** Whether the door still takes fixed (PX1) codes: until the minimum build shows rotating ones. */
+export async function fixedCodesAccepted(): Promise<boolean> {
+  return (await liveAppConfig()).minBuild < ROTATING_PASS_REQUIRED_FROM_BUILD;
+}
 
 export interface ScanResponse {
   result: ScanResult;
@@ -69,20 +87,32 @@ export async function scanTicket(
     return { result } as ScanResponse;
   };
 
-  const parsed = parseTicketPayload(input.payload);
-  if (!parsed) {
+  const rotating = parseRotatingPayload(input.payload);
+  const parsed = rotating ? null : parseTicketPayload(input.payload);
+  if (!rotating && !parsed) {
     const references = parseBookingReferences(input.payload);
     if (!references) return rejected("invalid", null);
     return scanReference(scannerUid, role, event, input, references, rejected);
   }
 
-  const tSnap = await ticketRef(parsed.ticketId).get();
+  const tSnap = await ticketRef((rotating ?? parsed)!.ticketId).get();
   if (!tSnap.exists) return rejected("invalid", null);
   const t0 = tSnap.data() as TicketDoc;
-  if (!verifyTicketSignature(parsed.sig, t0.ticketId, t0.eventId, t0.bookingId)) {
-    return rejected("invalid", null);
+  if (rotating) {
+    const check = verifyRotating(rotating, t0, Date.now());
+    if (check === "invalid") return rejected("invalid", null);
+    if (t0.eventId !== input.eventId) return rejected("wrong-event", t0.ticketId);
+    if (check === "stale") return staleOrOutdated("stale-code", t0, rejected);
+  } else {
+    if (!verifyTicketSignature(parsed!.sig, t0.ticketId, t0.eventId, t0.bookingId)) {
+      return rejected("invalid", null);
+    }
+    if (t0.eventId !== input.eventId) return rejected("wrong-event", t0.ticketId);
+    if (!(await fixedCodesAccepted())) {
+      const secretSnap = await db().collection(C.ticketSecrets).doc(t0.ticketId).get();
+      if (typeof secretSnap.data()?.rotKey === "string") return staleOrOutdated("outdated-pass", t0, rejected);
+    }
   }
-  if (t0.eventId !== input.eventId) return rejected("wrong-event", t0.ticketId);
 
   return db().runTransaction(async (tx): Promise<ScanResponse> => {
     const snap = await tx.get(ticketRef(t0.ticketId));
@@ -132,6 +162,16 @@ export async function scanTicket(
         return { result: "invalid" };
     }
   });
+}
+
+/** A genuine pass that can't be admitted as shown: says whose it is so the door can help. */
+async function staleOrOutdated(
+  result: "stale-code" | "outdated-pass",
+  t: TicketDoc,
+  rejected: (result: ScanResult, ticketId: string | null) => Promise<ScanResponse>
+): Promise<ScanResponse> {
+  await rejected(result, t.ticketId);
+  return { result, ticket: { ticketId: t.ticketId, alias: t.alias, spotsLabel: t.spotsLabel, checkedInAt: null } };
 }
 
 async function scanReference(

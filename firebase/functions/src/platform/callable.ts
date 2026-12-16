@@ -4,6 +4,7 @@ import { DomainError } from "./errors";
 import { correlationIdOf, logCallableFailure, safeRequestId } from "./log";
 import { isEmulator, type SecretName } from "./security";
 import { assertAccountUsable } from "./accountStatus";
+import { assertAppAllowed, withoutAppEnvelope } from "./appGate";
 
 /** Maps any thrown value onto a safe HttpsError (no internals leak). */
 export function toHttpsError(error: unknown): functions.https.HttpsError {
@@ -52,7 +53,9 @@ export function callable<T>(
         // A blocked account is refused by every callable (contract §3):
         // the `acct` claim plus the accountStatus document.
         if (context?.auth?.uid) await assertAccountUsable(context.auth.uid, context.auth.token as Record<string, unknown>);
-        return await handler(data, context);
+        // Forced update and maintenance (appConfig/mobile), for every app call.
+        await assertAppAllowed(data, context?.auth?.token as Record<string, unknown> | undefined);
+        return await handler(withoutAppEnvelope(data), context);
       } catch (error) {
         if (!(error instanceof functions.https.HttpsError)) {
           // Logging is best-effort: a logger failure (serialization, a bad

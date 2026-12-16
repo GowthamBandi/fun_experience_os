@@ -24,6 +24,7 @@ import {
   requestRefund as requestRefundSvc,
 } from "./refunds";
 import { scanTicket as scanTicketSvc } from "./scan";
+import { DOOR_SYNC_MAX, getDoorList as getDoorListSvc, syncDoorCheckIns as syncDoorCheckInsSvc, type OfflineEntry } from "./door";
 import { checkInManually as checkInManuallySvc, listEventAttendees as listEventAttendeesSvc } from "./checkin";
 import { buildPayoutFile as buildPayoutFileSvc, runSettlementCycle as runSettlementCycleSvc, setPayoutTaxes as setPayoutTaxesSvc } from "./settlementCycle";
 import { adjustSettlement as adjustSettlementSvc, buildSettlement as buildSettlementSvc, decideSettlement as decideSettlementSvc } from "./settlements";
@@ -172,6 +173,38 @@ export const scanTicket = callable(
   },
   { secrets: TICKET }
 );
+
+export const getDoorList = callable(
+  async (data, context) => {
+    const actor = requireUser(context);
+    const d = obj(data);
+    return getDoorListSvc(actor.uid, {
+      requestId: d.requestId === undefined ? null : requestId(d.requestId),
+      eventId: docId(d.eventId, "eventId"),
+    });
+  },
+  { secrets: TICKET }
+);
+
+export const syncDoorCheckIns = callable(async (data, context) => {
+  const actor = requireUser(context);
+  const d = obj(data);
+  if (!Array.isArray(d.entries) || d.entries.length === 0 || d.entries.length > DOOR_SYNC_MAX) {
+    throw new DomainError("INVALID_INPUT", `Send between 1 and ${DOOR_SYNC_MAX} check-ins.`);
+  }
+  const entries: OfflineEntry[] = d.entries.map((x) => {
+    const e = obj(x);
+    const at = Date.parse(str(e.at, "at", 10, 40));
+    if (Number.isNaN(at)) throw new DomainError("INVALID_INPUT", "A check-in time couldn't be read.");
+    return {
+      ticketId: docId(e.ticketId, "ticketId"),
+      at,
+      requestId: requestId(e.requestId),
+      method: e.method === "reference" ? "reference" : "qr",
+    };
+  });
+  return syncDoorCheckInsSvc(actor.uid, { eventId: docId(d.eventId, "eventId"), entries });
+});
 
 export const checkInManually = callable(async (data, context) => {
   const actor = requireUser(context);

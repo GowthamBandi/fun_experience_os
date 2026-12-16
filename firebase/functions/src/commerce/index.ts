@@ -8,6 +8,8 @@ export {
   cancelBooking,
   requestRefund,
   scanTicket,
+  getDoorList,
+  syncDoorCheckIns,
   checkInManually,
   listEventAttendees,
   decideRefund,

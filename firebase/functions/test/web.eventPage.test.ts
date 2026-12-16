@@ -16,13 +16,13 @@ const event = {
   startsAt: ts("2026-10-15T19:00:00+05:30"),
   endsAt: ts("2026-10-15T22:00:00+05:30"),
   venue: { name: "Dice Cafe", area: "Jubilee Hills", city: "Hyderabad", address: "Road 36, Plot 7", lat: 17.43, lng: 78.41 },
-  capacity: { maxPhysicalCapacity: 12, blockedSlots: 0 },
-  remainingSellableCapacity: 9,
+  capacity: { maxPhysicalCapacity: 12, blockedSlots: 0, compSlots: 0, minParticipants: 2, targetParticipants: 12 },
+  occupancy: { activeReservationHolds: 1, waitlistOfferHolds: 0, confirmedPaidBookings: 2, confirmedComplimentaryBookings: 0, waitlistCount: 0 },
   priceMinor: 49900,
   cancellationPolicy: "flexible",
 };
 const exp = { tagline: "Meet new friends over games" };
-const org = { name: "Kiran Board Games" };
+const org = { name: "Kiran Board Games", verified: true, status: "active" };
 const ID = "lqMCpZnKemOjc8hfXOdP";
 
 describe("eventIdFromPath", () => {
@@ -101,10 +101,28 @@ describe("renderEventPage", () => {
     expect(out).toContain("\\u003c/script>"); // inside the JSON-LD
   });
 
-  it("free and sold-out wording", () => {
-    const free = renderEventPage(buildView(ID, { ...event, priceMinor: 0, remainingSellableCapacity: 0 }, exp, org, NOW), site).html;
+  it("free and sold-out wording, from the live booking counters", () => {
+    const full = { ...event.occupancy, confirmedPaidBookings: 10, activeReservationHolds: 2 };
+    const free = renderEventPage(buildView(ID, { ...event, priceMinor: 0, occupancy: full }, exp, org, NOW), site).html;
     expect(free).toContain("Free");
     expect(free).toContain("Sold out");
+    expect(free).toContain("Join the waitlist in the app");
+    expect(free).not.toContain("Join on Chozo");
+    const ld = JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/s.exec(free)![1]);
+    expect(ld.offers.availability).toBe("https://schema.org/SoldOut");
+  });
+
+  it("closed bookings say so", () => {
+    const out = renderEventPage(buildView(ID, { ...event, status: "booking-closed" }, exp, org, NOW), site).html;
+    expect(out).toContain("Bookings are closed");
+    expect(out).not.toContain("Join on Chozo");
+  });
+
+  it("shows Verified only for a verified host that isn't paused or blocked", () => {
+    expect(html).toContain("✓ Verified");
+    for (const o of [{ name: "X" }, { ...org, status: "paused" }, { ...org, status: "blocked" }, null]) {
+      expect(renderEventPage(buildView(ID, event, exp, o, NOW), site).html).not.toContain("✓ Verified");
+    }
   });
 });
 

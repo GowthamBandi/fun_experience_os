@@ -4,13 +4,15 @@
  * (public read; written only here, audited).
  *  - minBuild: app builds below this number must update before continuing.
  *  - maintenance: the app shows a "back soon" screen instead of the app.
+ * Both are also enforced on every callable (platform/appGate.ts).
  */
 import { callable, int, str } from "./callable";
 import { requireAdmin } from "./auth";
 import { db, serverNow } from "./firestore";
 import { writeAudit } from "./audit";
+import { APP_CONFIG_DOC, forgetAppConfig } from "./appGate";
 
-export const APP_CONFIG_DOC = "appConfig/mobile";
+export { APP_CONFIG_DOC };
 
 export const setAppConfig = callable(async (data, context) => {
   const admin = requireAdmin(context, "app.config");
@@ -30,5 +32,6 @@ export const setAppConfig = callable(async (data, context) => {
     resourceType: "appConfig", resourceId: "mobile", after, reason, source: "operations-console",
   });
   await batch.commit();
+  forgetAppConfig();
   return after;
 });

@@ -43,6 +43,8 @@ import { logError } from "./log";
 import { raiseRiskAlert } from "../commerce/shared";
 import { publicReviewId } from "../catalog/reviews";
 import { PRIVATE_EVENT_FIELDS, readPrivate, withPrivate, writeEvent } from "../catalog/eventPrivate";
+import { passKey } from "../commerce/tickets";
+import { SECRET_NAMES, isEmulator } from "./security";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -417,6 +419,7 @@ export async function runRetention(opts: RetentionOptions = {}): Promise<JobSumm
     kycDocuments: () => purgeRejectedKyc(now, deleter, max, page, opts.kycMaxScan ?? RETENTION.kycMaxScan),
     kycFormerHosts: () => purgeFormerHostKyc(now, deleter, max, page),
     privacyBackfill: () => privacyBackfill(max, page),
+    passKeys: () => passKeyBackfill(max, page),
   });
 }
 
@@ -562,6 +565,48 @@ async function privacyBackfill(max: number, pageSize: number) {
   return { ...out, done: !!(state.eventsDone && state.reviewsDone && state.supportDone) };
 }
 
+/**
+ * Gives tickets issued before rotating pass codes their pass key
+ * (`ticketSecrets/{id}.rotKey`, commerce/tickets.ts), so their holders' apps
+ * show the rotating code. Resumable (`jobState/passKeyBackfill_v1`), then a
+ * no-op. Must have finished before the minimum app build reaches 2 (the door
+ * stops taking fixed codes of tickets that have a pass key).
+ */
+export const PASS_KEY_BACKFILL_DOC = "passKeyBackfill_v1";
+
+async function passKeyBackfill(max: number, pageSize: number) {
+  const stateRef = db().collection(JOB_STATE).doc(PASS_KEY_BACKFILL_DOC);
+  const state = ((await stateRef.get()).data() ?? {}) as { after?: string; done?: boolean };
+  const out = { keyed: 0, scanned: 0, done: !!state.done };
+  if (state.done) return out;
+  let cursor = state.after;
+  for (;;) {
+    if (out.scanned >= max) break;
+    const want = Math.min(pageSize, max - out.scanned);
+    let q = db().collection("ticketSecrets").orderBy(FieldPath.documentId()).limit(want);
+    if (cursor) q = q.startAfter(cursor);
+    const snap = await q.get();
+    const batch = db().batch();
+    let writes = 0;
+    for (const d of snap.docs) {
+      out.scanned++;
+      cursor = d.id;
+      const s = d.data() as { rotKey?: unknown; eventId?: unknown; bookingId?: unknown };
+      if (typeof s.rotKey === "string" || typeof s.eventId !== "string" || typeof s.bookingId !== "string") continue;
+      batch.update(d.ref, { rotKey: passKey(d.id, s.eventId, s.bookingId) });
+      writes++;
+    }
+    if (writes) await batch.commit();
+    out.keyed += writes;
+    if (snap.size < want) {
+      out.done = true;
+      break;
+    }
+  }
+  await stateRef.set({ after: cursor ?? null, done: out.done, updatedAt: serverNow() }, { merge: true });
+  return out;
+}
+
 /* --------------------------------------------------------------- functions */
 
 /**
@@ -571,7 +616,8 @@ async function privacyBackfill(max: number, pageSize: number) {
  */
 export const runDataRetention = functions
   .region("asia-south1")
-  .runWith({ timeoutSeconds: 540, memory: "512MB" })
+  // The ticket key derives pass keys for older tickets (passKeyBackfill).
+  .runWith({ timeoutSeconds: 540, memory: "512MB", secrets: isEmulator() ? [] : [SECRET_NAMES.ticketKey] })
   .pubsub.schedule("17 3 * * *")
   .timeZone("Asia/Kolkata")
   .onRun(async () => {

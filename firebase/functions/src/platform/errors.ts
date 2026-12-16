@@ -25,6 +25,10 @@ export type DomainErrorCode =
   | "ACCOUNT_PAUSED"
   /** setAccountStatus "blocked": every callable refused. */
   | "ACCOUNT_BLOCKED"
+  /** The app build is below appConfig/mobile.minBuild (platform/appGate.ts). */
+  | "UPDATE_REQUIRED"
+  /** appConfig/mobile.maintenance is on (platform/appGate.ts). */
+  | "MAINTENANCE"
   | "INTERNAL";
 
 /** How a DomainError maps onto a callable-function error code. */
@@ -45,6 +49,8 @@ const HTTPS_CODE: Record<DomainErrorCode, string> = {
   PRECONDITION: "failed-precondition",
   ACCOUNT_PAUSED: "permission-denied",
   ACCOUNT_BLOCKED: "permission-denied",
+  UPDATE_REQUIRED: "failed-precondition",
+  MAINTENANCE: "unavailable",
   INTERNAL: "internal",
 };
 
