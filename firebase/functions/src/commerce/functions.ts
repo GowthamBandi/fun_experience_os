@@ -9,7 +9,7 @@ import { requireCustomerAction, requirePhoneUser, requireUser } from "../platfor
 import { requireAdmin } from "../platform/auth";
 import { consumeRateLimit } from "../platform/rateLimit";
 import { DomainError } from "../platform/errors";
-import { SECRET_NAMES, isEmulator, type SecretName } from "../platform/security";
+import { SECRET_NAMES, isEmulatorBuild, type SecretName } from "../platform/security";
 import { reserveSeat as reserveSeatTx } from "../bookings/reserveSeat";
 import { MAX_SPOTS_PER_BOOKING } from "../domain/capacity";
 import { RATE_LIMITS } from "./config";
@@ -41,11 +41,13 @@ import {
 } from "./payoutAccounts";
 import { isStaleEvent, runJob } from "../platform/jobs";
 import { logError, logInfo } from "../platform/log";
+import { MAX_INSTANCES } from "../platform/limits";
+import { assertEventHoldAllowed } from "../bookings/holdGuard";
 
 const REGION = "asia-south1";
 const RZP: SecretName[] = [SECRET_NAMES.razorpayKeyId, SECRET_NAMES.razorpayKeySecret];
 const TICKET: SecretName[] = [SECRET_NAMES.ticketKey];
-const bind = (s: SecretName[]) => (isEmulator() ? [] : s);
+const bind = (s: SecretName[]) => (isEmulatorBuild() ? [] : s);
 
 /* ---------------------------------------------------------------- customer */
 
@@ -62,6 +64,7 @@ export const reserveSeat = callable(
       ...RATE_LIMITS.reserve,
       message: "Too many booking attempts. Please wait a few minutes.",
     });
+    await assertEventHoldAllowed(actor.uid, eventId);
     const r = await reserveSeatTx({
       requestId: rid,
       eventId,
@@ -86,7 +89,7 @@ export const reserveSeat = callable(
       ticketIds: r.ticketIds,
     };
   },
-  { secrets: TICKET }
+  { secrets: TICKET, maxInstances: MAX_INSTANCES.checkout }
 );
 
 export const createPaymentOrder = callable(
@@ -98,7 +101,7 @@ export const createPaymentOrder = callable(
     await consumeRateLimit({ bucket: `payorder_${actor.uid}`, ...RATE_LIMITS.paymentOrder });
     return createPaymentOrderSvc(actor.uid, bookingId);
   },
-  { secrets: RZP }
+  { secrets: RZP, maxInstances: MAX_INSTANCES.checkout }
 );
 
 export const confirmPayment = callable(
@@ -112,7 +115,7 @@ export const confirmPayment = callable(
     await consumeRateLimit({ bucket: `confirmpay_${actor.uid}`, ...RATE_LIMITS.confirmPayment });
     return confirmPaymentSvc(actor.uid, { paymentId, providerPaymentId, providerSignature });
   },
-  { secrets: [...RZP, ...TICKET] }
+  { secrets: [...RZP, ...TICKET], maxInstances: MAX_INSTANCES.checkout }
 );
 
 export const quoteCancellation = callable(async (data, context) => {
@@ -165,7 +168,7 @@ export const scanTicket = callable(
       payload: str(d.payload, "payload", 1, 200),
     });
   },
-  { secrets: TICKET }
+  { secrets: TICKET, maxInstances: MAX_INSTANCES.checkout }
 );
 
 export const checkInManually = callable(async (data, context) => {
@@ -177,7 +180,7 @@ export const checkInManually = callable(async (data, context) => {
     ticketId: docId(d.ticketId, "ticketId"),
     reason: str(d.reason, "Reason", 10, 300),
   });
-});
+}, { maxInstances: MAX_INSTANCES.checkout });
 
 export const listEventAttendees = callable(async (data, context) => {
   const actor = requireUser(context);
@@ -322,7 +325,7 @@ export const setFeeWaiver = callable(async (data, context) => {
 /** Puts approved charges changes live on their start date. */
 export const applyScheduledCharges = functions
   .region(REGION)
-  .runWith({ timeoutSeconds: 120 })
+  .runWith({ timeoutSeconds: 120, maxInstances: MAX_INSTANCES.job })
   .pubsub.schedule("every 60 minutes")
   .timeZone("Asia/Kolkata")
   .onRun(async () => {
@@ -389,7 +392,7 @@ export const buildPayoutFile = callable(async (data, context) => {
 /** Builds each organizer's settlement on its payout cadence (weekly / fortnightly / monthly). */
 export const runSettlementCycle = functions
   .region(REGION)
-  .runWith({ timeoutSeconds: 540 })
+  .runWith({ timeoutSeconds: 540, maxInstances: MAX_INSTANCES.job })
   .pubsub.schedule("0 6 * * *")
   .timeZone("Asia/Kolkata")
   .onRun(async () => {
@@ -400,7 +403,7 @@ export const runSettlementCycle = functions
 
 export const razorpayWebhook = functions
   .region(REGION)
-  .runWith({ secrets: bind([SECRET_NAMES.razorpayWebhookSecret, ...RZP, ...TICKET]) })
+  .runWith({ secrets: bind([SECRET_NAMES.razorpayWebhookSecret, ...RZP, ...TICKET]), maxInstances: MAX_INSTANCES.webhook })
   .https.onRequest(async (req, res) => {
     await handleRazorpayWebhook(req, res);
   });
@@ -445,7 +448,7 @@ export async function runReleaseExpiredHoldsJob(
 
 export const releaseExpiredHolds = functions
   .region(REGION)
-  .runWith({ secrets: bind(RZP), timeoutSeconds: HOLDS_TIMEOUT_S })
+  .runWith({ secrets: bind(RZP), timeoutSeconds: HOLDS_TIMEOUT_S, maxInstances: MAX_INSTANCES.job })
   .pubsub.schedule("every 5 minutes")
   .timeZone("Asia/Kolkata")
   .onRun(async () => {
@@ -454,7 +457,7 @@ export const releaseExpiredHolds = functions
 
 export const sendEventReminders = functions
   .region(REGION)
-  .runWith({ timeoutSeconds: 300 })
+  .runWith({ timeoutSeconds: 300, maxInstances: MAX_INSTANCES.job })
   .pubsub.schedule("every 15 minutes")
   .timeZone("Asia/Kolkata")
   .onRun(async () => {
@@ -476,7 +479,7 @@ export const sendEventReminders = functions
  */
 export const onEventCancelled = functions
   .region(REGION)
-  .runWith({ secrets: bind(RZP), failurePolicy: true, timeoutSeconds: 540, memory: "512MB" })
+  .runWith({ secrets: bind(RZP), failurePolicy: true, timeoutSeconds: 540, memory: "512MB", maxInstances: MAX_INSTANCES.trigger })
   .firestore.document("events/{eventId}")
   .onUpdate(async (change, context) => {
     const before = change.before.data() as { status?: string } | undefined;

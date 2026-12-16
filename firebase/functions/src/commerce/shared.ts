@@ -79,6 +79,30 @@ export function raiseRiskAlert(
   });
 }
 
+/**
+ * Door check-in opens this long before the start. Earlier, a check-in would
+ * use up the ticket (and with it the customer's right to cancel) weeks ahead.
+ */
+export const CHECKIN_OPENS_HOURS = 3;
+
+let checkInOpensHours: number = CHECKIN_OPENS_HOURS;
+
+/** Older suites scan tickets of events days ahead; they widen the window. */
+export function setCheckInOpensHoursForTests(hours: number | null): void {
+  checkInOpensHours = hours ?? CHECKIN_OPENS_HOURS;
+}
+
+export function assertCheckInOpen(startsAt: { toMillis(): number } | null | undefined, nowMs = Date.now()): void {
+  if (!startsAt) return;
+  const opensMs = startsAt.toMillis() - checkInOpensHours * 3_600_000;
+  if (nowMs >= opensMs) return;
+  const at = new Date(opensMs).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  throw new DomainError("PRECONDITION", `Check-in opens ${checkInOpensHours} hours before the start (${at}).`, {
+    nextStep: "Scan tickets at the door on the day.",
+    facts: { reason: "check-in-not-open", opensAt: new Date(opensMs).toISOString() },
+  });
+}
+
 export const iso = (t: { toDate(): Date } | null | undefined): string | null => (t ? t.toDate().toISOString() : null);
 
 export function conflict(message: string, nextStep?: string): DomainError {

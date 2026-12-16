@@ -12,6 +12,7 @@ import { COLLECTIONS, db, serverNow } from "../platform/firestore";
 import { notify } from "../platform/notify";
 import { logInfo } from "../platform/log";
 import { bool } from "./common";
+import { MAX_INSTANCES } from "../platform/limits";
 
 export const followRef = (orgId: string, uid: string) => db().collection("follows").doc(`${orgId}__${uid}`);
 
@@ -64,7 +65,7 @@ export async function notifyFollowers(eventId: string, ev: Record<string, unknow
 
 export const onEventPublishedNotifyFollowers = functions
   .region("asia-south1")
-  .runWith({ failurePolicy: true, timeoutSeconds: 120 })
+  .runWith({ failurePolicy: true, timeoutSeconds: 120, maxInstances: MAX_INSTANCES.trigger })
   .firestore.document(`${COLLECTIONS.events}/{eventId}`)
   .onUpdate(async (change, context) => {
     const before = change.before.data();

@@ -27,7 +27,7 @@ import { consumeRateLimit } from "../platform/rateLimit";
 import { requirePermission, actorRole } from "../access/permissions";
 import type { EventDoc } from "../bookings/reserveSeat";
 import { C, RATE_LIMITS } from "./config";
-import { iso, ticketRef } from "./shared";
+import { assertCheckInOpen, iso, ticketRef } from "./shared";
 import { parseBookingReferences, parseTicketPayload, verifyTicketSignature, type TicketDoc } from "./tickets";
 
 export type ScanResult = "checked-in" | "already-used" | "cancelled" | "refunded" | "expired" | "wrong-event" | "invalid";
@@ -52,6 +52,7 @@ export async function scanTicket(
   const event = eSnap.data() as EventDoc;
   const membership = await requirePermission(scannerUid, event.orgId ?? "", "tickets.scan", { eventId: input.eventId });
   const role = actorRole(membership);
+  assertCheckInOpen(event.startsAt);
 
   const rejected = async (result: ScanResult, ticketId: string | null) => {
     const batch = db().batch();

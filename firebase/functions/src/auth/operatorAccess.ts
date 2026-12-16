@@ -5,6 +5,7 @@ import { requireActor } from "../platform/auth";
 import { DomainError, invalidInput, notPermitted } from "../platform/errors";
 import { correlationIdOf, logCallableFailure } from "../platform/log";
 import { isWellFormed } from "../platform/callable";
+import { MAX_INSTANCES } from "../platform/limits";
 
 const ROLES = ["platform-owner", "super-admin", "auditor"] as const;
 
@@ -23,7 +24,7 @@ function parse(data: unknown) {
   return { uid, roleId, status, reason };
 }
 
-export const setOperatorAccess = functions.runWith({ enforceAppCheck: process.env.FUNCTIONS_EMULATOR !== "true" }).https.onCall(async (data, context) => {
+export const setOperatorAccess = functions.runWith({ enforceAppCheck: process.env.FUNCTIONS_EMULATOR !== "true", maxInstances: MAX_INSTANCES.console }).https.onCall(async (data, context) => {
   try {
     const actor = requireActor(context);
     if (actor.roleId !== "platform-owner") throw notPermitted("manage Super Admin access");
@@ -88,7 +89,7 @@ function parseReset(data: unknown) {
  * firebase/scripts/reset-operator-authenticator.mjs with the project owner's
  * login). Audited as access.operator-mfa-reset.
  */
-export const resetOperatorAuthenticator = functions.runWith({ enforceAppCheck: process.env.FUNCTIONS_EMULATOR !== "true" }).https.onCall(async (data, context) => {
+export const resetOperatorAuthenticator = functions.runWith({ enforceAppCheck: process.env.FUNCTIONS_EMULATOR !== "true", maxInstances: MAX_INSTANCES.console }).https.onCall(async (data, context) => {
   try {
     const actor = requireActor(context);
     if (actor.roleId !== "platform-owner") throw notPermitted("reset an operator's authenticator");

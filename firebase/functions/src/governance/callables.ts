@@ -6,6 +6,7 @@ import { correlationIdOf, logCallableFailure, safeRequestId } from "../platform/
 import type { CallableContext } from "firebase-functions/v1/https";
 import { parseDecisionCommand, parseEntityStatusCommand, parseReissueOrganizerCodeCommand } from "./model";
 import { changeMarketplaceEntityStatus, decideGovernanceCase, reissueOrganizerActivationCode } from "./service";
+import { MAX_INSTANCES } from "../platform/limits";
 
 function callableError(fn: string, error: unknown, data: unknown, context: CallableContext): never {
   logCallableFailure(fn, error, { uid: context.auth?.uid ?? null, requestId: safeRequestId(data), correlationId: correlationIdOf(context) });
@@ -18,7 +19,7 @@ const enforceAppCheck = process.env.FUNCTIONS_EMULATOR !== "true";
 // so a missing secret fails the deploy instead of the approval.
 const codeSecrets = enforceAppCheck ? [SECRET_NAMES.codePepper] : [];
 
-export const decideCase = functions.runWith({ enforceAppCheck, secrets: codeSecrets }).https.onCall(async (data, context) => {
+export const decideCase = functions.runWith({ enforceAppCheck, secrets: codeSecrets, maxInstances: MAX_INSTANCES.console }).https.onCall(async (data, context) => {
   try {
     return await decideGovernanceCase(parseDecisionCommand(data), requireAdmin(context, "decide governance cases"));
   } catch (error) {
@@ -26,7 +27,7 @@ export const decideCase = functions.runWith({ enforceAppCheck, secrets: codeSecr
   }
 });
 
-export const setMarketplaceEntityStatus = functions.runWith({ enforceAppCheck }).https.onCall(async (data, context) => {
+export const setMarketplaceEntityStatus = functions.runWith({ enforceAppCheck, maxInstances: MAX_INSTANCES.console }).https.onCall(async (data, context) => {
   try {
     return await changeMarketplaceEntityStatus(parseEntityStatusCommand(data), requireAdmin(context, "change marketplace access"));
   } catch (error) {
@@ -36,7 +37,7 @@ export const setMarketplaceEntityStatus = functions.runWith({ enforceAppCheck })
 
 
 /** Console: new Organizer Code for an approved applicant; the old one dies. */
-export const reissueOrganizerCode = functions.runWith({ enforceAppCheck, secrets: codeSecrets }).https.onCall(async (data, context) => {
+export const reissueOrganizerCode = functions.runWith({ enforceAppCheck, secrets: codeSecrets, maxInstances: MAX_INSTANCES.console }).https.onCall(async (data, context) => {
   try {
     return await reissueOrganizerActivationCode(parseReissueOrganizerCodeCommand(data), requireAdmin(context, "re-issue organizer codes"));
   } catch (error) {

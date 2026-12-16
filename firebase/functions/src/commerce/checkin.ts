@@ -24,7 +24,7 @@ import { consumeRateLimit } from "../platform/rateLimit";
 import { requirePermission, actorRole } from "../access/permissions";
 import type { BookingDoc, EventDoc } from "../bookings/reserveSeat";
 import { C, RATE_LIMITS } from "./config";
-import { iso, ticketRef } from "./shared";
+import { assertCheckInOpen, iso, ticketRef } from "./shared";
 import type { ScanResponse } from "./scan";
 import type { TicketDoc } from "./tickets";
 
@@ -46,6 +46,7 @@ export async function checkInManually(
   // Fresh membership read: revocation applies to the very next request.
   const membership = await requirePermission(scannerUid, event.orgId ?? "", "tickets.scan", { eventId: input.eventId });
   const role = actorRole(membership);
+  assertCheckInOpen(event.startsAt);
   const receipt = receiptRef(`checkInManually_${scannerUid}_${input.requestId}`);
 
   return db().runTransaction(async (tx): Promise<ManualCheckInResponse> => {

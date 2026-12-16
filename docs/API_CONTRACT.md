@@ -116,8 +116,28 @@ This is the canonical callable API used by Chozo (Flutter) and the Operations Co
 | `cancelEvent` | 10 per hour |
 | `updateMyProfile` | 20 per hour |
 | `registerPushToken` + `unregisterPushToken` (shared) | 30 per hour |
+| `addSupportMessage` | 30 per hour |
+| `setOrganizerBlock` | 30 per hour |
+| `attachKycDocument` | 30 per day |
+| `joinEventWaitlist` + `leaveEventWaitlist` (shared) | 20 per 10 min (trips: same, `tripwait_`) |
+| Safety reports raised as **high** priority (`submitSupportRequest`) | 2 per day; later reports are still taken, at normal priority |
+| `postDepartureUpdate` | 10 per departure per rolling day (events: `messageEventAttendees` 5 per event per day) |
 
-`listEventAttendees` is not rate limited: it is a read gated by `attendees.view` and bounded to one event, and the Chozo host workspace calls it once per event on every refresh (a per-uid budget locked hosts out and serialised the parallel calls on one bucket document). Admin-only callables are not rate limited (few, audited, behind verified-email claims). `razorpayWebhook` verifies the HMAC signature first (cheap, constant-time) and does no other work for an unsigned request.
+**Holds.** `reserveSeat` / `reserveTripSeats` refuse (`CONFLICT`, facts.reason `too-many-holds`) a hold when the customer already holds unpaid seats on 2 other events (or 2 other trip dates), and pause one listing (`RATE_LIMITED`, facts.reason `hold-lapses`, `retryAfterMs`) for 1 hour after the latest of 3 holds on it that lapsed unpaid within 24 hours (`bookings/holdGuard.ts`).
+
+**Door.** `scanTicket` and `checkInManually` refuse with `PRECONDITION` (facts.reason `check-in-not-open`, `opensAt`) until 3 hours before the event starts. Trip boarding keeps its own window (from a day before the start).
+
+**Reports.** A customer safety report linked to a public event or trip only goes in as high priority (and a high risk alert) when the reporter booked it.
+
+**Trip updates.** Refused (`PRECONDITION`) for a cancelled date or one that ended more than a day ago. Phone numbers are allowed only from the day before departure; links, emails and UPI IDs never.
+
+**Uploads.** Storage takes KYC files only as `kyc/{uid}/{id|pan|gst|venue}-{6..64 chars}.{pdf|jpg|jpeg|png}` and not from a rejected applicant; `onKycUpload` deletes uploads past 30 files per person (files on record are kept) and raises a `kyc-upload-flood` risk alert. Profile photos live at the single path `avatars/{uid}/avatar`.
+
+**Share page.** `eventPage` takes its address from `PUBLIC_SITE_ORIGIN` (functions/.env.<project>) or the project's `*.web.app` domain, never from the request; one client address gets 120 uncached pages a minute per instance (then 429).
+
+**Instance caps.** Every function has `maxInstances` (`platform/limits.ts`): console callables 5, other callables 20, checkout and door 60, triggers 30 (push delivery 50), scheduled jobs 2, webhook 20, share page 10.
+
+`listEventAttendees` is not rate limited: it is a read gated by `attendees.view` and bounded to one event, and the Chozo host workspace calls it once per event on every refresh (a per-uid budget locked hosts out and serialised the parallel calls on one bucket document). Read-only callables (`myAccess`, `listStaff`, `getTripManifest`, `listEventAttendees`) have no per-uid budget for the same reason; the instance caps bound them. Admin-only callables are not rate limited here (few, audited, behind verified-email claims). `razorpayWebhook` verifies the HMAC signature first (cheap, constant-time) and does no other work for an unsigned request.
 
 ---
 

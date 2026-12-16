@@ -24,6 +24,26 @@ stay on purpose. Details in the app repo's `HANDOFF.md`.
 - Console uses the new Chozo logo (`apps/operations-web/public/brand/chozo-mark.png`, `app/icon.png`).
 Deploy: functions `resetOperatorAuthenticator`, `exportMyData` with the app build that calls them.
 
+## Abuse and cost limits (16 Dec 2026, branch `claude/abuse-limits`, not deployed)
+
+Audit P1 group R. Details of each limit: `docs/API_CONTRACT.md` → Rate limits.
+- Every function has an instance cap (`platform/limits.ts`); raise one there, with a reason, if real traffic hits it.
+- Deploy-time options (secret bindings, App Check) depend only on `FUNCTIONS_EMULATOR`; `scripts/deploy-backend.sh`
+  refuses to run while any emulator variable is set. Seeding shells are no longer a deploy risk.
+- Seat holds: 2 other listings held at once; 3 lapsed holds on one listing in a day → 1-hour pause on it.
+- Door check-in opens 3 hours before the start (organizers testing the scanner earlier will see the message).
+- New rate limits on support messages, blocks, KYC attaches, event waitlist; safety-report escalation capped.
+- Trip updates: 10 per date per day; no updates on cancelled or finished dates; phone numbers only from the day before.
+- Storage: KYC file names must match the app's shape; `onKycUpload` (new Storage trigger) bounds the folder to 30 files.
+  Profile photos at `avatars/{uid}/avatar` only (nothing in the app uploads avatars today).
+- Share page: Android package is `app.chozo` (was still `app.pulse.experience`); its address comes from
+  `PUBLIC_SITE_ORIGIN` or `<project>.web.app`. When chozo.in is live, add `functions/.env.<project>` with
+  `PUBLIC_SITE_ORIGIN=https://chozo.in`.
+- Payment settle transactions retry like seat holds (20 attempts).
+Deploy order: `firestore:indexes` (5 new) → functions → storage rules → app (nothing in the app changes).
+Still for the owner, in the consoles: SMS region policy India-only + daily SMS cap (Authentication → Settings),
+App Check enforcement for Firestore / Storage / Auth (staging first), a budget alert on the billing account.
+
 ## Where work stopped (27 Nov 2026)
 
 Read the app repo's `HANDOFF.md` section "Where work stopped" (the open task list and the

@@ -21,6 +21,16 @@ esac
 
 cd "$(dirname "$0")/.."
 
+# The CLI loads the functions code on this machine to read its options. An
+# emulator variable left over from seeding or tests must never shape what is
+# deployed (App Check, secrets): refuse rather than guess.
+for v in FUNCTIONS_EMULATOR FIRESTORE_EMULATOR_HOST FIREBASE_AUTH_EMULATOR_HOST FIREBASE_STORAGE_EMULATOR_HOST FIREBASE_DATABASE_EMULATOR_HOST PUBSUB_EMULATOR_HOST; do
+  if [[ -n "${!v:-}" ]]; then
+    echo "ABORT: $v is set in this shell. Open a fresh terminal (or unset it) before deploying." >&2
+    exit 1
+  fi
+done
+
 node scripts/check-release-guardrails.mjs
 npm run -s check:indexes
 

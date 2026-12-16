@@ -83,6 +83,11 @@ export const QUERIES = [
   Q("B23", "backend", "bookings", ["eventId"], null, [], ["firebase/functions/src/commerce/checkin.ts", `bookings).where("eventId"`]),
   Q("B24", "backend", "tickets", ["eventId", "reference"], null, [], ["firebase/functions/src/commerce/scan.ts", `.where("reference", "==", reference)`]),
   Q("B25", "backend", "refunds", ["orgId", "status(in)"], null, [], ["firebase/functions/src/commerce/settlements.ts", `.where("status", "in", ["requested", "under-review"])`], "Settlement build holds back bookings with an open refund request."),
+  Q("B29", "backend", "bookings", ["customerUid", "status(in)"], "holdExpiresAt", [], ["firebase/functions/src/bookings/holdGuard.ts", `.where("holdExpiresAt", ">=", Timestamp.fromMillis(nowMs - HOLD_GUARD.lapseWindowMs))`], "Hold guard: this customer's recent holds (events)."),
+  Q("B30", "backend", "tripBookings", ["customerUid", "status(in)"], "holdExpiresAt", [], ["firebase/functions/src/bookings/holdGuard.ts", `recentHolds("tripBookings", uid, nowMs)`], "Hold guard: this customer's recent holds (trip dates)."),
+  Q("B31", "backend", "bookings", ["eventId", "customerUid"], null, [], ["firebase/functions/src/support/requests.ts", "type === \"event\" ? \"eventId\" : \"tripId\""], "Safety report: did the reporter book this event."),
+  Q("B32", "backend", "tripBookings", ["tripId", "customerUid"], null, [], ["firebase/functions/src/support/requests.ts", "type === \"event\" ? \"bookings\" : \"tripBookings\""], "Safety report: did the reporter book this trip."),
+  Q("B33", "backend", "tripUpdates", ["departureId"], "createdAt", [], ["firebase/functions/src/trips/operations.ts", "where(\"createdAt\", \">\", Timestamp.fromMillis(nowMs - DAY_MS))"], "postDepartureUpdate: at most 10 updates per date per day."),
   // Trips (firebase/functions/src/trips; `T` is trips/refs.ts).
   Q("BT14", "backend", "tripBookings", ["customerUid"], null, [], ["firebase/functions/src/trips/bookings.ts", `collection(T.tripBookings).where("customerUid", "==", uid)`], "reserveTripSeats: this customer's own holds on the date (automatic single-field index)"),
   Q("BT01", "backend", "tripBookings", ["status"], "holdExpiresAt", [], ["firebase/functions/src/trips/bookings.ts", `.where("holdExpiresAt", "<=", now)`]),

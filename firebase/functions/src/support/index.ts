@@ -9,6 +9,7 @@ import {
   SUPPORT_STATUSES, addSupportMessage as addSupportMessageSvc, parseSubmitSupport, respondSupportRequest as respondSvc,
   submitSupportRequest as submitSvc,
 } from "./requests";
+import { consumeLimit } from "../platform/rateLimit";
 
 /** Chozo (customer or organizer): opens a help request or a problem report. */
 export const submitSupportRequest = callable(async (data, context) => {
@@ -19,6 +20,7 @@ export const submitSupportRequest = callable(async (data, context) => {
 /** Chozo: the opener replies on their own request. */
 export const addSupportMessage = callable(async (data, context) => {
   const uid = requirePhoneUser(context).uid;
+  await consumeLimit("supportMessage", uid, "You've sent a lot of messages. Please wait a while before adding more.");
   const d = obj(data);
   return addSupportMessageSvc(uid, { id: docId(d.id, "id"), message: typeof d.message === "string" ? d.message : "" });
 });
@@ -26,6 +28,7 @@ export const addSupportMessage = callable(async (data, context) => {
 /** Chozo: block or unblock an organizer for yourself (support/blocks.ts). */
 export const setOrganizerBlock = callable(async (data, context) => {
   const uid = requirePhoneUser(context).uid;
+  await consumeLimit("organizerBlock", uid);
   const d = obj(data);
   return setOrganizerBlockSvc(uid, docId(d.orgId, "orgId"), bool(d.blocked, "blocked"));
 });

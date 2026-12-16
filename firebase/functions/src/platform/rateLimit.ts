@@ -68,6 +68,14 @@ export const LIMITS = {
   staffReissue: { limit: 30, windowSeconds: 60 * 60 },
   /** updateStaff / revokeStaff. */
   staffManage: { limit: 60, windowSeconds: 60 * 60 },
+  /** setOrganizerBlock (each writes a block record). */
+  organizerBlock: { limit: 30, windowSeconds: 60 * 60 },
+  /** attachKycDocument: a handful of files per application, plus retries. */
+  kycAttach: { limit: 30, windowSeconds: 24 * 60 * 60 },
+  /** addSupportMessage: each lands in the support queue. */
+  supportMessage: { limit: 30, windowSeconds: 60 * 60 },
+  /** joinEventWaitlist + leaveEventWaitlist (one shared bucket, like trips). */
+  eventWaitlist: { limit: 20, windowSeconds: 10 * 60 },
 } as const;
 
 export type LimitName = keyof typeof LIMITS;

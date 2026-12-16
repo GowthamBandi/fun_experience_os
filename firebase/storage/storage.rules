@@ -33,6 +33,10 @@ service firebase.storage {
       return m.status == 'active'
         && (m.role == 'owner' || ('experiences.edit' in m.permissions && m.eventScope.all == true));
     }
+    function notRejectedApplicant() {
+      let path = /databases/(default)/documents/organizerApplications/$(request.auth.uid);
+      return !firestore.exists(path) || firestore.get(path).data.get('status', '') != 'rejected';
+    }
     function isImage() { return request.resource.contentType.matches('image/(jpeg|png|webp)'); }
     function isDocument() { return request.resource.contentType.matches('image/(jpeg|png)|application/pdf'); }
 
@@ -40,8 +44,13 @@ service firebase.storage {
       allow read: if (signedIn() && request.auth.uid == userId) || isAdmin();
       // Storage treats an overwrite as `create`; `resource == null` makes
       // verification documents write-once (tamper-evident for review).
+      // The app's name shape ({slot}-{random}.{ext}, as attachKycDocument
+      // checks), and not after a rejected application. How many files one
+      // person may keep is bounded by the onKycUpload trigger.
       allow create: if signedIn() && request.auth.uid == userId && resource == null
-        && request.resource.size < 10 * 1024 * 1024 && isDocument();
+        && request.resource.size < 10 * 1024 * 1024 && isDocument()
+        && fileName.matches('(id|pan|gst|venue)-[A-Za-z0-9_-]{6,64}[.](pdf|jpg|jpeg|png)')
+        && notRejectedApplicant();
       allow update, delete: if false;
     }
 
@@ -61,9 +70,10 @@ service firebase.storage {
       allow update, delete: if false;
     }
 
+    // One photo per person: a fixed name, so a new upload replaces the old.
     match /avatars/{userId}/{fileName} {
       allow read: if signedIn();
-      allow create, update: if signedIn() && request.auth.uid == userId
+      allow create, update: if signedIn() && request.auth.uid == userId && fileName == 'avatar'
         && request.resource.size < 2 * 1024 * 1024 && isImage();
       allow delete: if signedIn() && request.auth.uid == userId;
     }

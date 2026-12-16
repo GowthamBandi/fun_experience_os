@@ -162,6 +162,36 @@ async function assertContext(uid: string, input: SubmitSupportInput): Promise<vo
   // event / trip: public listings, nothing to own.
 }
 
+/** High-priority safety alerts one account can raise per day; later reports still land, at normal priority. */
+export const SAFETY_ESCALATIONS_PER_DAY = 2;
+
+/**
+ * Whether a report may jump the queue as a safety case. A public event or
+ * trip anyone can name only counts when the reporter booked it, and each
+ * account escalates at most SAFETY_ESCALATIONS_PER_DAY times a day, so fake
+ * reports can't flood an organizer with high alerts.
+ */
+async function mayEscalate(uid: string, input: SubmitSupportInput): Promise<boolean> {
+  if (input.kind !== "report" || !SAFETY_TOPICS.includes(input.topic)) return false;
+  const { type, id } = input.context;
+  if (input.audience === "customer" && id && (type === "event" || type === "trip")) {
+    const booked = await db()
+      .collection(type === "event" ? "bookings" : "tripBookings")
+      .where(type === "event" ? "eventId" : "tripId", "==", id)
+      .where("customerUid", "==", uid)
+      .limit(1)
+      .get();
+    if (booked.empty) return false;
+  }
+  try {
+    await consumeRateLimit({ bucket: `safety-escalation_${uid}`, limit: SAFETY_ESCALATIONS_PER_DAY, windowSeconds: 24 * 60 * 60 });
+    return true;
+  } catch (e) {
+    if (e instanceof DomainError && e.code === "RATE_LIMITED") return false;
+    throw e;
+  }
+}
+
 export async function submitSupportRequest(uid: string, input: SubmitSupportInput): Promise<{ id: string; status: SupportStatus; replayed: boolean }> {
   await consumeRateLimit({
     bucket: `support-${uid}`,
@@ -170,13 +200,14 @@ export async function submitSupportRequest(uid: string, input: SubmitSupportInpu
     message: "You've sent a lot of requests today. We'll answer the ones you've sent; try again tomorrow.",
   });
   await assertContext(uid, input);
+  const escalate = await mayEscalate(uid, input);
   const receipt = db().collection("commandReceipts").doc(`support_${uid}_${input.requestId}`);
   const ref = db().collection(SUPPORT_COLLECTION).doc();
   return db().runTransaction(async (tx) => {
     const r = await tx.get(receipt);
     if (r.exists) return { ...(r.data()!.result as { id: string; status: SupportStatus }), replayed: true };
     const now = serverNow();
-    const high = input.kind === "report" && SAFETY_TOPICS.includes(input.topic);
+    const high = escalate;
     const doc: SupportRequestDoc = {
       id: ref.id,
       uid,

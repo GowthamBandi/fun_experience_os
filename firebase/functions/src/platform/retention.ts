@@ -41,6 +41,7 @@ import { runJob, type JobSummary } from "./jobs";
 import { HOLD_SUBJECTS, isUnderLegalHold, setLegalHold as setLegalHoldSvc } from "./legalHolds";
 import { logError } from "./log";
 import { raiseRiskAlert } from "../commerce/shared";
+import { MAX_INSTANCES } from "./limits";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -418,7 +419,7 @@ export async function runRetention(opts: RetentionOptions = {}): Promise<JobSumm
  */
 export const runDataRetention = functions
   .region("asia-south1")
-  .runWith({ timeoutSeconds: 540, memory: "512MB" })
+  .runWith({ timeoutSeconds: 540, memory: "512MB", maxInstances: MAX_INSTANCES.job })
   .pubsub.schedule("17 3 * * *")
   .timeZone("Asia/Kolkata")
   .onRun(async () => {

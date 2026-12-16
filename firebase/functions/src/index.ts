@@ -15,6 +15,7 @@ export { sendBroadcast } from "./platform/broadcast";
 export {
   saveAnnouncement, setAnnouncementStatus, previewAudience, getAnnouncementStats, getMyAnnouncements, recordAnnouncementEvent,
 } from "./platform/announcements";
+import { MAX_INSTANCES } from "./platform/limits";
 export { sendNotification, cancelScheduledNotification, saveTemplate, deleteTemplate } from "./platform/adminNotifications";
 export { setAccountStatus, searchAccounts } from "./platform/accountControls";
 export { runNotificationJobs, expireAccountStatuses } from "./platform/notificationJobs";
@@ -39,7 +40,7 @@ function projectIdFromEnv(): string | null {
  * revision answered; touches no data and returns nothing sensitive (no
  * secrets, no config values beyond the public project id).
  */
-export const checkHealth = functions.region(HEALTH_REGION).https.onCall((_data, _context) => {
+export const checkHealth = functions.region(HEALTH_REGION).runWith({ maxInstances: MAX_INSTANCES.console }).https.onCall((_data, _context) => {
   return {
     ok: true,
     environment: isEmulator() ? "emulator" : "deployed",

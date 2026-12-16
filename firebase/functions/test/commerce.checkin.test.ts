@@ -18,6 +18,11 @@ import {
   uniq,
   world,
 } from "./commerce-helpers";
+import { setCheckInOpensHoursForTests } from "../src/commerce/shared";
+
+// These suites scan tickets for events days ahead; the door window has its own tests (abuseLimits).
+beforeAll(() => setCheckInOpensHoursForTests(24 * 365));
+afterAll(() => setCheckInOpensHoursForTests(null));
 
 jest.setTimeout(120_000);
 

@@ -7,7 +7,7 @@ import { requireCustomerAction, requirePhoneUser } from "../platform/actors";
 import { requireAdmin } from "../platform/auth";
 import { consumeLimit, consumeRateLimit } from "../platform/rateLimit";
 import { DomainError } from "../platform/errors";
-import { SECRET_NAMES, isEmulator, type SecretName } from "../platform/security";
+import { SECRET_NAMES, isEmulatorBuild, type SecretName } from "../platform/security";
 import { RATE_LIMITS } from "../commerce/config";
 import { isStaleEvent, runJob } from "../platform/jobs";
 import { logInfo } from "../platform/log";
@@ -22,9 +22,10 @@ import {
 } from "./operations";
 import { sweepTripBalances as sweepTripBalancesSvc } from "./balance";
 import { joinTripWaitlistCommand, leaveTripWaitlistCommand, notifyTripWaitlist, seatOpened } from "./waitlist";
+import { MAX_INSTANCES } from "../platform/limits";
 
 const RZP: SecretName[] = [SECRET_NAMES.razorpayKeyId, SECRET_NAMES.razorpayKeySecret];
-const bind = (s: SecretName[]) => (isEmulator() ? [] : s);
+const bind = (s: SecretName[]) => (isEmulatorBuild() ? [] : s);
 
 /* --------------------------------------------------------------- organizer */
 
@@ -108,7 +109,7 @@ export const reserveTripSeats = callable(async (data, context) => {
   const uid = (await requireCustomerAction(context)).uid;
   await consumeRateLimit({ bucket: `tripreserve_${uid}`, ...RATE_LIMITS.reserve, message: "Too many booking attempts. Please wait a few minutes." });
   return reserveTripSeatsCommand(uid, data);
-});
+}, { maxInstances: MAX_INSTANCES.checkout });
 
 function bookingIdOf(data: unknown) {
   const d = obj(data);
@@ -123,7 +124,7 @@ export const createTripPaymentOrder = callable(
     await consumeRateLimit({ bucket: `trippayorder_${uid}`, ...RATE_LIMITS.paymentOrder });
     return createTripOrder(uid, bookingId, "initial");
   },
-  { secrets: RZP }
+  { secrets: RZP, maxInstances: MAX_INSTANCES.checkout }
 );
 
 /** Opens the Razorpay order for a confirmed booking's remaining balance. */
@@ -134,7 +135,7 @@ export const payTripBalance = callable(
     await consumeRateLimit({ bucket: `trippayorder_${uid}`, ...RATE_LIMITS.paymentOrder });
     return createTripOrder(uid, bookingId, "balance");
   },
-  { secrets: RZP }
+  { secrets: RZP, maxInstances: MAX_INSTANCES.checkout }
 );
 
 export const confirmTripPayment = callable(
@@ -148,7 +149,7 @@ export const confirmTripPayment = callable(
     await consumeRateLimit({ bucket: `tripconfirm_${uid}`, ...RATE_LIMITS.confirmPayment });
     return confirmTripPaymentCommand(uid, { paymentId, providerPaymentId, providerSignature });
   },
-  { secrets: RZP }
+  { secrets: RZP, maxInstances: MAX_INSTANCES.checkout }
 );
 
 export const cancelTripBooking = callable(
@@ -199,7 +200,7 @@ export const leaveTripWaitlist = callable(async (data, context) => {
  */
 export const onTripDepartureChanged = functions
   .region("asia-south1")
-  .runWith({ failurePolicy: true, timeoutSeconds: 120 })
+  .runWith({ failurePolicy: true, timeoutSeconds: 120, maxInstances: MAX_INSTANCES.trigger })
   .firestore.document("tripDepartures/{departureId}")
   .onUpdate(async (change, context) => {
     const before = change.before.data();
@@ -216,7 +217,7 @@ export const onTripDepartureChanged = functions
 
 export const releaseExpiredTripHolds = functions
   .region("asia-south1")
-  .runWith({ timeoutSeconds: 240, secrets: bind(RZP) })
+  .runWith({ timeoutSeconds: 240, secrets: bind(RZP), maxInstances: MAX_INSTANCES.job })
   .pubsub.schedule("every 5 minutes")
   .timeZone("Asia/Kolkata")
   .onRun(async () => {
@@ -226,7 +227,7 @@ export const releaseExpiredTripHolds = functions
 /** Balance reminders and, after the grace period, cancellation of unpaid bookings (trips/balance.ts). */
 export const sweepTripBalances = functions
   .region("asia-south1")
-  .runWith({ timeoutSeconds: 300, secrets: bind(RZP) })
+  .runWith({ timeoutSeconds: 300, secrets: bind(RZP), maxInstances: MAX_INSTANCES.job })
   .pubsub.schedule("every 60 minutes")
   .timeZone("Asia/Kolkata")
   .onRun(async () => {

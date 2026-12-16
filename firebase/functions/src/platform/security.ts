@@ -33,6 +33,16 @@ export const isEmulator = (): boolean => {
   return !deployed && !!process.env.FIRESTORE_EMULATOR_HOST;
 };
 
+/**
+ * Options fixed when the code is loaded (App Check enforcement, secret
+ * bindings, instance caps) must not depend on the shell that runs
+ * `firebase deploy`: the CLI loads this code on the deployer's machine,
+ * where a leftover FIRESTORE_EMULATOR_HOST would otherwise deploy every
+ * callable with App Check off and no secrets. Only the Functions emulator
+ * sets FUNCTIONS_EMULATOR, so only it gets the relaxed build.
+ */
+export const isEmulatorBuild = (): boolean => process.env.FUNCTIONS_EMULATOR === "true";
+
 /** Reads a secret. Emulator/test runs get a deterministic dev value. */
 export function secret(name: SecretName): string {
   const value = process.env[name];

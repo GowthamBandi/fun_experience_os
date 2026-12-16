@@ -8,6 +8,7 @@ import { DomainError } from "../platform/errors";
 import { isEmulator } from "../platform/security";
 import { consumeLimit } from "../platform/rateLimit";
 import { logWarn } from "../platform/log";
+import { MAX_INSTANCES } from "../platform/limits";
 
 /**
  * Push delivery for in-app notifications.
@@ -189,6 +190,7 @@ export async function deliverNotification(notificationId: string, data: Record<s
  */
 export const deliverNotifications = functions
   .region("asia-south1")
+  .runWith({ maxInstances: MAX_INSTANCES.delivery })
   .firestore.document("userNotifications/{id}")
   .onCreate(async (snap) => {
     await deliverNotification(snap.id, snap.data());

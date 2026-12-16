@@ -9,6 +9,7 @@
 import * as functions from "firebase-functions/v1";
 import { db } from "../platform/firestore";
 import { cancellationSummary, resolveCancellation } from "../commerce/cancellation";
+import { MAX_INSTANCES } from "../platform/limits";
 
 type Json = Record<string, unknown>;
 
@@ -247,12 +248,47 @@ dt{color:var(--muted);font-size:12px;letter-spacing:.08em;text-transform:upperca
 </style></head><body>${p.body}</body></html>`;
 }
 
-const PACKAGE = "app.pulse.experience";
+/** The Android app id (matches hosting/.well-known/assetlinks.json in the app repo). */
+const PACKAGE = "app.chozo";
+
+/**
+ * The page's own address, for links and preview tags. Never read from the
+ * request (a forged Host header would end up in cached pages): the project's
+ * Hosting domain, or PUBLIC_SITE_ORIGIN (functions/.env.<project>) once a
+ * custom domain is live.
+ */
+export function siteOrigin(env: NodeJS.ProcessEnv = process.env): string {
+  const custom = env.PUBLIC_SITE_ORIGIN;
+  if (custom && /^https:\/\/[a-z0-9.-]+$/i.test(custom)) return custom.toLowerCase();
+  const project = env.GCLOUD_PROJECT ?? env.GCP_PROJECT ?? "";
+  return /^[a-z0-9-]+$/.test(project) ? `https://${project}.web.app` : "https://localhost";
+}
+
+/**
+ * Best-effort throttle per client address, per instance, in memory (no
+ * Firestore cost). Cached pages never reach the function; this only bounds
+ * someone walking made-up ids past the cache.
+ */
+export const SHARE_PAGE_IP_LIMIT = { limit: 120, windowMs: 60_000 } as const;
+const hits = new Map<string, { start: number; count: number }>();
+export function shareRequestAllowed(ip: string, nowMs = Date.now()): boolean {
+  if (hits.size > 10_000) hits.clear();
+  const h = hits.get(ip);
+  if (!h || nowMs - h.start >= SHARE_PAGE_IP_LIMIT.windowMs) {
+    hits.set(ip, { start: nowMs, count: 1 });
+    return true;
+  }
+  h.count += 1;
+  return h.count <= SHARE_PAGE_IP_LIMIT.limit;
+}
 
 /** GET /e/{id} (via the Hosting rewrite). Public; no App Check. */
-export const eventPage = functions.region("asia-south1").https.onRequest(async (req, res) => {
-  const host = String(req.get("x-forwarded-host") ?? req.get("host") ?? "");
-  const origin = `https://${/^[a-z0-9.-]+$/i.test(host) ? host : "experience-os-staging.web.app"}`;
+export const eventPage = functions.region("asia-south1").runWith({ maxInstances: MAX_INSTANCES.publicPage }).https.onRequest(async (req, res) => {
+  if (!shareRequestAllowed(String(req.ip ?? ""))) {
+    res.set("Retry-After", "60").status(429).type("text").send("Too many requests. Please try again in a minute.");
+    return;
+  }
+  const origin = siteOrigin();
   const site: Site = {
     origin,
     storeUrl: process.env.PULSE_STORE_URL ?? `https://play.google.com/store/apps/details?id=${PACKAGE}`,

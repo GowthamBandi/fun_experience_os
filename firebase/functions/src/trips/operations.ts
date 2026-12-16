@@ -229,15 +229,30 @@ export async function cancelDepartureCommand(uid: string, data: unknown) {
 
 // -------------------------------------------------------- postDepartureUpdate
 
+/** Updates per departure per rolling day (events allow 5 messages; trips need more on the road). */
+export const TRIP_UPDATES_PER_DAY = 10;
+/** Phone numbers (the guide's, the driver's) only from the day before departure. */
+export const TRIP_UPDATE_PHONE_FROM_MS = DAY_MS;
+
 export function postDepartureUpdateCommand(uid: string, data: unknown) {
   return opCommand("trips.update-posted", "events.operate")(uid, data, (d) => ({
     departureId: docId(d.departureId, "departureId"),
     text: str(d.text, "Message", 5, 1000),
     important: d.important === undefined ? false : bool(d.important, "important"),
   }), async (tx, now, { a: { departureId, text, important }, orgId, rid, role }) => {
-    const problem = contactProblem(text, "trip updates", { allowPhone: true });
-    if (problem) throw new DomainError("INVALID_INPUT", problem);
     const dep = await departureFor(tx, orgId, departureId);
+    const nowMs = now.toMillis();
+    if (dep.cancelled === true) throw precondition("This date was cancelled, so travellers can't get updates for it.");
+    if ((dep.end as Timestamp).toMillis() + DAY_MS < nowMs) throw precondition("This trip has ended.", "Reply to travellers through Chozo support if needed.");
+    const onTheRoad = nowMs >= (dep.start as Timestamp).toMillis() - TRIP_UPDATE_PHONE_FROM_MS;
+    const problem = contactProblem(text, "trip updates", { allowPhone: onTheRoad });
+    if (problem) throw new DomainError("INVALID_INPUT", problem);
+    const recent = await tx.get(
+      db().collection(T.tripUpdates).where("departureId", "==", departureId).where("createdAt", ">", Timestamp.fromMillis(nowMs - DAY_MS))
+    );
+    if (recent.size >= TRIP_UPDATES_PER_DAY) {
+      throw precondition(`You can post ${TRIP_UPDATES_PER_DAY} updates per date per day.`, "Put everything into one update.");
+    }
     const travellers = await tx.get(db().collection(T.tripTravellers).where("departureId", "==", departureId));
     const ref = db().collection(T.tripUpdates).doc();
     tx.create(ref, { departureId, tripId: dep.tripId, orgId, text, important, createdAt: now, createdBy: uid });

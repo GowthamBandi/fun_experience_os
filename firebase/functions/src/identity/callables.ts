@@ -17,6 +17,7 @@ import { exportMyData as exportMyDataService } from "./dataExport";
 import { attachKycDocument as attachKycDocumentService, parseAttachKyc } from "./kycDocuments";
 import { myAccess as myAccessService, updateMyProfile as updateMyProfileService } from "./profile";
 import * as staff from "./staff";
+import { consumeLimit } from "../platform/rateLimit";
 
 /** Callables that hash or mint access codes need the pepper bound. */
 const codes = { secrets: [SECRET_NAMES.codePepper] };
@@ -56,4 +57,8 @@ export const reissueStaffCode = callable(
 );
 
 /** Records an uploaded verification document (kyc/{uid}/…) on the applicant's KYC file. */
-export const attachKycDocument = callable((data, context) => attachKycDocumentService(parseAttachKyc(data), requirePhoneUser(context)));
+export const attachKycDocument = callable(async (data, context) => {
+  const actor = requirePhoneUser(context);
+  await consumeLimit("kycAttach", actor.uid, "Too many document uploads today. Please try again tomorrow.");
+  return attachKycDocumentService(parseAttachKyc(data), actor);
+});

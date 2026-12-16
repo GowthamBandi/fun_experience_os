@@ -2,8 +2,9 @@ import * as functions from "firebase-functions/v1";
 import type { CallableContext } from "firebase-functions/v1/https";
 import { DomainError } from "./errors";
 import { correlationIdOf, logCallableFailure, safeRequestId } from "./log";
-import { isEmulator, type SecretName } from "./security";
+import { isEmulatorBuild, type SecretName } from "./security";
 import { assertAccountUsable } from "./accountStatus";
+import { MAX_INSTANCES } from "./limits";
 
 /** Maps any thrown value onto a safe HttpsError (no internals leak). */
 export function toHttpsError(error: unknown): functions.https.HttpsError {
@@ -36,14 +37,15 @@ const functionName = () => process.env.FUNCTION_TARGET ?? process.env.K_SERVICE 
  */
 export function callable<T>(
   handler: (data: unknown, context: CallableContext) => Promise<T>,
-  opts: { secrets?: SecretName[]; region?: string; timeoutSeconds?: number; memory?: "256MB" | "512MB" | "1GB" } = {}
+  opts: { secrets?: SecretName[]; region?: string; timeoutSeconds?: number; memory?: "256MB" | "512MB" | "1GB"; maxInstances?: number } = {}
 ) {
-  const emulator = isEmulator();
+  const emulator = isEmulatorBuild();
   return functions
     .region(opts.region ?? "asia-south1")
     .runWith({
       enforceAppCheck: !emulator,
       secrets: emulator ? [] : (opts.secrets ?? []),
+      maxInstances: opts.maxInstances ?? MAX_INSTANCES.standard,
       ...(opts.timeoutSeconds ? { timeoutSeconds: opts.timeoutSeconds } : {}),
       ...(opts.memory ? { memory: opts.memory } : {}),
     })

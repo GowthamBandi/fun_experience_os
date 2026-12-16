@@ -22,3 +22,6 @@ export { reissueOrganizerCode } from "../governance/callables";
 
 // Push delivery for in-app notifications (best-effort; inbox is the truth).
 export { registerPushToken, unregisterPushToken, deliverNotifications, setNotificationPreferences } from "./push";
+
+// Bounds the per-user KYC upload folder (storage rules can't count files).
+export { onKycUpload } from "./uploadGuard";

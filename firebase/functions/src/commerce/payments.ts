@@ -29,6 +29,7 @@ import { approveRefundInTx, executeRefund, newRefundDoc } from "./refundCore";
 import { assertOwner, claimAllows, getBooking, getPayment, paymentRef, providerPaymentRef, raiseRiskAlert, refundRef, writeClaim } from "./shared";
 import { issueTickets } from "./tickets";
 import type { PaymentDoc } from "./types";
+import { MAX_TRANSACTION_ATTEMPTS } from "../bookings/reserveSeat";
 
 /* ============================================================ createPaymentOrder */
 
@@ -563,7 +564,7 @@ export async function settleCapturedPayment(input: CaptureInput): Promise<Settle
       source: input.source === "webhook" ? "webhook" : "pulse-app",
     });
     return { outcome: "orphaned", bookingId: booking.id, bookingStatus: "payment-orphaned", ticketIds: [], refundId };
-  });
+  }, { maxAttempts: MAX_TRANSACTION_ATTEMPTS });
 
   // Duplicate-capture refunds wait for an admin (decideRefund); only orphans go out at once.
   if (result.refundId && result.outcome === "orphaned") {

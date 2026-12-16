@@ -11,6 +11,7 @@ import { runJob } from "./jobs";
 import { sendDueNotifications } from "./adminNotifications";
 import { advanceAnnouncementWindows } from "./announcements";
 import { expireStatuses } from "./accountControls";
+import { MAX_INSTANCES } from "./limits";
 
 export function runNotificationJobsOnce() {
   return runJob("runNotificationJobs", {
@@ -25,7 +26,7 @@ export function expireAccountStatusesOnce() {
 
 export const runNotificationJobs = functions
   .region("asia-south1")
-  .runWith({ timeoutSeconds: 540, memory: "512MB" })
+  .runWith({ timeoutSeconds: 540, memory: "512MB", maxInstances: MAX_INSTANCES.job })
   .pubsub.schedule("every 5 minutes")
   .timeZone("Asia/Kolkata")
   .onRun(async () => {
@@ -34,7 +35,7 @@ export const runNotificationJobs = functions
 
 export const expireAccountStatuses = functions
   .region("asia-south1")
-  .runWith({ timeoutSeconds: 300 })
+  .runWith({ timeoutSeconds: 300, maxInstances: MAX_INSTANCES.job })
   .pubsub.schedule("every day 03:00")
   .timeZone("Asia/Kolkata")
   .onRun(async () => {

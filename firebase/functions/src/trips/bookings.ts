@@ -36,6 +36,8 @@ import {
 } from "./model";
 import { chargesFor, computeCharges, type ChargeLine } from "../commerce/charges";
 import { T, departureRef, travellerRef, tripBookingRef, tripPaymentRef, tripRefundRef, tripRef, waitlistRef } from "./refs";
+import { assertTripHoldAllowed } from "../bookings/holdGuard";
+import { MAX_TRANSACTION_ATTEMPTS } from "../bookings/reserveSeat";
 
 export type TripBookingStatus = "held" | "confirmed" | "expired" | "cancelled";
 
@@ -290,6 +292,7 @@ export async function reserveTripSeatsCommand(uid: string, data: unknown) {
     throw new DomainError("INVALID_INPUT", "Add a 10-digit emergency contact number.");
   }
 
+  await assertTripHoldAllowed(uid, departureId);
   return runCommand("trips.seats-reserved", uid, rid, async (tx, now) => {
     const [tSnap, dSnap, profile] = await Promise.all([
       tx.get(tripRef(tripId)),
@@ -824,7 +827,7 @@ export async function settleTripCapture(input: TripCaptureInput): Promise<TripSe
       before: { status: b.status }, after: { refundId, amountMinor: payment.amountMinor },
     });
     return { outcome: "orphaned", bookingId: b.id, bookingStatus: b.status, refundIds: [refundId] };
-  });
+  }, { maxAttempts: MAX_TRANSACTION_ATTEMPTS });
   for (const id of result.refundIds) await executeTripRefund(id);
   return result;
 }

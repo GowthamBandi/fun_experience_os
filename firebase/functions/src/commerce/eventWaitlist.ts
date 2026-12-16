@@ -21,6 +21,8 @@ import { notify } from "../platform/notify";
 import { logInfo } from "../platform/log";
 import { notFoundHere, runCommand, type Json } from "../catalog/common";
 import { EMPTY_OCCUPANCY, deriveCapacityLedger, type CapacityConfig, type OccupancyCounters } from "../domain/capacity";
+import { MAX_INSTANCES } from "../platform/limits";
+import { consumeLimit } from "../platform/rateLimit";
 
 export const EVENT_WAITLIST = "eventWaitlist";
 /** One alert per person per this window, so a spot that flickers open and
@@ -133,13 +135,22 @@ export async function notifyEventWaitlist(eventId: string, nowMs = Date.now()): 
   return { notified, cleared };
 }
 
-export const joinEventWaitlist = callable(async (data, context) => joinEventWaitlistCommand((await requireCustomerAction(context)).uid, data));
-export const leaveEventWaitlist = callable(async (data, context) => leaveEventWaitlistCommand(requirePhoneUser(context).uid, data));
+const WAITLIST_LIMIT_MESSAGE = "Too many waitlist requests. Please wait a few minutes.";
+export const joinEventWaitlist = callable(async (data, context) => {
+  const uid = (await requireCustomerAction(context)).uid;
+  await consumeLimit("eventWaitlist", uid, WAITLIST_LIMIT_MESSAGE);
+  return joinEventWaitlistCommand(uid, data);
+});
+export const leaveEventWaitlist = callable(async (data, context) => {
+  const uid = requirePhoneUser(context).uid;
+  await consumeLimit("eventWaitlist", uid, WAITLIST_LIMIT_MESSAGE);
+  return leaveEventWaitlistCommand(uid, data);
+});
 
 /** Fires when an event changes: alerts the waitlist when spots open, clears it when the event is gone. */
 export const onEventSpotsChanged = functions
   .region("asia-south1")
-  .runWith({ failurePolicy: true, timeoutSeconds: 120 })
+  .runWith({ failurePolicy: true, timeoutSeconds: 120, maxInstances: MAX_INSTANCES.trigger })
   .firestore.document("events/{eventId}")
   .onUpdate(async (change, context) => {
     const before = change.before.data();

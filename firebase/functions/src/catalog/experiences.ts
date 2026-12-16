@@ -33,6 +33,7 @@ import {
   CANCELLATION_PRESET_NAMES, cancellationFlags, cancellationSummary, isPresetName, parseCancellationRules, presetRules,
   type CancellationPreset, type CancellationRules,
 } from "../commerce/cancellation";
+import { MAX_INSTANCES } from "../platform/limits";
 
 /** The old one-word presets an app may still send as `cancellationPolicy` (read as their rules). */
 export const CANCELLATION_POLICIES = CANCELLATION_PRESET_NAMES;
@@ -499,7 +500,7 @@ export const submitExperience = callable(async (data, context) => {
  */
 export const onExperienceRevisionApproved = functions
   .region("asia-south1")
-  .runWith({ failurePolicy: true })
+  .runWith({ failurePolicy: true, maxInstances: MAX_INSTANCES.trigger })
   .firestore.document(`${COLLECTIONS.experiences}/{experienceId}`)
   .onUpdate(async (change, ctx) => {
     const before = change.before.data();

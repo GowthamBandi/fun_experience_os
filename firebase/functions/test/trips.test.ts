@@ -368,13 +368,31 @@ describe("live operations and the manifest", () => {
     await call(trips.setSalesClosed, { requestId: rid(), orgId: w.orgId, departureId: w.d1, closed: true }, lead);
     expect((await callErr(trips.reserveTripSeats, reserveInput(w), phoneCtx(uniq("cust")))).message).toMatch(/closed bookings/);
     const u = await call<{ recipients: number }>(trips.postDepartureUpdate, { requestId: rid(), orgId: w.orgId, departureId: w.d1, text: "Pickup moved to Gate 3", important: true }, lead);
-    // A captain's number is fine on a trip; links and UPI IDs are not.
-    await call(trips.postDepartureUpdate, { requestId: rid(), orgId: w.orgId, departureId: w.d1, text: "Captain Ravi: 98450 12345 if you are late" }, lead);
+    // Weeks ahead a phone number is refused (side deals); links and UPI IDs never go in.
+    expect(await callCode(trips.postDepartureUpdate, { requestId: rid(), orgId: w.orgId, departureId: w.d1, text: "Captain Ravi: 98450 12345 if you are late" }, lead)).toBe("INVALID_INPUT");
     expect(await callCode(trips.postDepartureUpdate, { requestId: rid(), orgId: w.orgId, departureId: w.d1, text: "Pay the balance at bit.ly/xyz" }, lead)).toBe("INVALID_INPUT");
     expect(await callCode(trips.postDepartureUpdate, { requestId: rid(), orgId: w.orgId, departureId: w.d1, text: "Send the balance to ravi@ybl" }, lead)).toBe("INVALID_INPUT");
     expect(u.recipients).toBe(1);
     const n = await db().collection("userNotifications").where("recipientUid", "==", cust).get();
     expect(n.docs.map((d) => d.data().kind)).toContain("trip-update");
+  });
+
+  test("ATTACK (R10): trip updates are capped per date per day, refused for cancelled or finished dates; phone numbers only from the day before", async () => {
+    const w = await liveTrip();
+    await book(w, uniq("cust"));
+    const lead = phoneCtx(`${w.owner}-lead`);
+    const post = (text: string, departureId = w.d1) => callCode(trips.postDepartureUpdate, { requestId: rid(), orgId: w.orgId, departureId, text }, lead);
+    for (let i = 0; i < 10; i++) expect(await post(`Packing list item ${i + 1}: warm jacket`)).toBe("OK");
+    expect(await post("One more reminder: carry water")).toBe("PRECONDITION");
+    // The day before departure the captain's number is fine.
+    const DAY = 24 * 3_600_000;
+    await db().doc(`tripDepartures/${w.d2}`).update({ start: Timestamp.fromMillis(Date.now() + DAY / 2), end: Timestamp.fromMillis(Date.now() + 3 * DAY) });
+    expect(await post("Captain Ravi: 98450 12345 if you are late", w.d2)).toBe("OK");
+    // Finished or cancelled dates take no more pushes.
+    await db().doc(`tripDepartures/${w.d2}`).update({ start: Timestamp.fromMillis(Date.now() - 5 * DAY), end: Timestamp.fromMillis(Date.now() - 2 * DAY) });
+    expect(await post("Thanks for coming! Pay the rest later")).toBe("PRECONDITION");
+    await db().doc(`tripDepartures/${w.d2}`).update({ start: Timestamp.fromMillis(Date.now() + 20 * DAY), end: Timestamp.fromMillis(Date.now() + 22 * DAY), cancelled: true });
+    expect(await post("Still on, come anyway")).toBe("PRECONDITION");
   });
 
   test("adding a date; cancelling a departure refunds everyone in full", async () => {

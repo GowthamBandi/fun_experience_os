@@ -52,6 +52,11 @@ import { getPaymentProvider, paymentSignature, verifyWebhookSignature, webhookSi
 import { ticketSignature } from "../src/commerce/tickets";
 import * as trips from "../src/trips";
 import { handleRazorpayWebhook } from "../src/commerce/webhook";
+import { setCheckInOpensHoursForTests } from "../src/commerce/shared";
+
+// These suites scan tickets for events days ahead; the door window has its own tests (abuseLimits).
+beforeAll(() => setCheckInOpensHoursForTests(24 * 365));
+afterAll(() => setCheckInOpensHoursForTests(null));
 
 jest.setTimeout(600_000);
 
