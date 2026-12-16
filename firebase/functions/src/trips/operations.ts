@@ -16,7 +16,7 @@ import { C } from "../commerce/config";
 import { Timestamp, db } from "../platform/firestore";
 import { writeAudit } from "../platform/audit";
 import { notify } from "../platform/notify";
-import { actorRole, requirePermission, type Permission } from "../access/permissions";
+import { actorRole, assertOrganizerActive, requirePermission, type Permission } from "../access/permissions";
 import { docId, int, obj, requestId, str } from "../platform/callable";
 import { bool, notFoundHere, runCommand, type Json } from "../catalog/common";
 import { DAY_MS, contentOf, parseTripDraft } from "./model";
@@ -73,6 +73,15 @@ export function setDepartureSeatsCommand(uid: string, data: unknown) {
   }), async (tx, now, { a: { departureId, seats }, orgId, rid, role }) => {
     const dep = await departureFor(tx, orgId, departureId);
     const draft = await readDraftFor(tx, dep.tripId as string);
+    if (seats > ((dep.seatsTotal as number) ?? 0)) {
+      await assertOrganizerActive(orgId, tx);
+      // The group size Chozo approved is the ceiling; more needs a revision (review).
+      const t = await tx.get(tripRef(dep.tripId as string));
+      const groupMax = t.exists ? contentOf(t.data()!).groupMax : 0;
+      if (seats > groupMax) {
+        throw precondition(`This trip was approved for groups of up to ${groupMax}.`, "To take more, edit the trip and submit it for review.");
+      }
+    }
     const taken = (dep.seatsTaken as number) ?? 0;
     if (seats < taken) throw precondition(`${taken} seats are already booked. You can't go below that.`);
     tx.update(departureRef(departureId), { seatsTotal: seats, updatedAt: now });
@@ -97,6 +106,7 @@ export function setSalesClosedCommand(uid: string, data: unknown) {
   }), async (tx, now, { a: { departureId, closed }, orgId, rid, role }) => {
     const dep = await departureFor(tx, orgId, departureId);
     if (dep.cancelled === true) throw precondition("This departure was cancelled.");
+    if (!closed) await assertOrganizerActive(orgId, tx);
     tx.update(departureRef(departureId), { salesClosed: closed, updatedAt: now });
     writeAudit(tx, {
       action: "trips.sales-closed-set", actorUid: uid, actorRole: role, resourceType: "tripDeparture", resourceId: departureId,
@@ -107,6 +117,34 @@ export function setSalesClosedCommand(uid: string, data: unknown) {
 }
 
 // ----------------------------------------------------------- addTripDeparture
+
+/** How far ahead a date may be added without review. */
+export const ADD_DATE_HORIZON_MS = 548 * DAY_MS;
+
+/**
+ * A date added to a live trip stays inside what review approved: a price
+ * difference within the range of the trip's dates, and the same trip length.
+ * Anything else is a revision (submitted for review).
+ */
+function assertWithinApprovedDates(dep: { start: string; end: string; priceDelta: number }, approved: Json[], nowMs: number): void {
+  const startMs = Date.parse(dep.start);
+  const lengthMs = Date.parse(dep.end) - startMs;
+  if (startMs > nowMs + ADD_DATE_HORIZON_MS) throw precondition("New dates can be at most 18 months away.");
+  if (approved.length === 0) return;
+  const deltas = approved.map((x) => Number(x.priceDelta ?? 0));
+  const lo = Math.min(...deltas);
+  const hi = Math.max(...deltas);
+  if (dep.priceDelta < lo || dep.priceDelta > hi) {
+    throw precondition(
+      lo === hi ? `New dates keep the approved price (difference ${lo}).` : `New dates keep a price difference between ${lo} and ${hi}, as approved.`,
+      "For a different price, edit the trip and submit it for review."
+    );
+  }
+  const lengths = approved.map((x) => (x.end as Timestamp).toMillis() - (x.start as Timestamp).toMillis());
+  if (!lengths.some((l) => Math.abs(l - lengthMs) <= 3_600_000)) {
+    throw precondition("New dates keep the trip's approved length.", "For a different itinerary length, edit the trip and submit it for review.");
+  }
+}
 
 export function addTripDepartureCommand(uid: string, data: unknown) {
   return opCommand("trips.departure-added", "events.publish")(uid, data, (d) => ({
@@ -129,6 +167,7 @@ export function addTripDepartureCommand(uid: string, data: unknown) {
       tx.get(departureRef(dep.id)),
     ]);
     if (already.exists) throw precondition("That departure already exists.");
+    assertWithinApprovedDates(dep, existing.docs.map((x) => x.data()).filter((x) => x.cancelled !== true), now.toMillis());
     const day = (ms: number) => new Date(ms + 330 * 60_000).toISOString().slice(0, 10);
     if (existing.docs.some((x) => x.data().cancelled !== true && day((x.data().start as Timestamp).toMillis()) === day(startMs))) {
       throw precondition("There's already a departure that day.");

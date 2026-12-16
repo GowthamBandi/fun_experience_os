@@ -37,7 +37,7 @@ import { REFUND_ATTEMPT_WORST_MS, retryApprovedRefunds } from "./refundCore";
 import { sendEventReminders as sendEventRemindersSvc } from "./reminders";
 import { handleRazorpayWebhook } from "./webhook";
 import {
-  decidePayoutAccountCommand, parsePayoutInput, revealPayoutAccountQuery, setPayoutAccountCommand,
+  decidePayoutAccountCommand, parsePayoutInput, revealPayoutAccountQuery, rewrapPayoutSecrets as rewrapPayoutSecretsSvc, setPayoutAccountCommand,
 } from "./payoutAccounts";
 import { isStaleEvent, runJob } from "../platform/jobs";
 import { logError, logInfo } from "../platform/log";
@@ -394,6 +394,16 @@ export const runSettlementCycle = functions
   .timeZone("Asia/Kolkata")
   .onRun(async () => {
     await runJob("runSettlementCycle", { build: async () => ({ ...(await runSettlementCycleSvc()) }) });
+  });
+
+/** Moves stored bank details onto the current payout key after a rotation (payoutAccounts.ts payoutKeys). */
+export const rewrapPayoutSecrets = functions
+  .region(REGION)
+  .runWith({ secrets: bind(PAYOUT), timeoutSeconds: 300, maxInstances: 1 })
+  .pubsub.schedule("30 3 * * *")
+  .timeZone("Asia/Kolkata")
+  .onRun(async () => {
+    await runJob("rewrapPayoutSecrets", { rewrap: async () => ({ ...(await rewrapPayoutSecretsSvc()) }) });
   });
 
 /* ------------------------------------------------------------------ HTTP */

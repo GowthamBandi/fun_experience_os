@@ -127,8 +127,26 @@ export interface ExperienceContent {
 }
 
 /**
- * A Firebase Storage download URL for an object in `orgMedia/{orgId}/`
- * (production host, or the Storage emulator in local builds).
+ * This project's own Storage buckets: a photo URL from anyone else's bucket
+ * could be changed after review. FIREBASE_CONFIG names the default bucket in
+ * deployed functions; otherwise the project's two default names.
+ */
+export function ownBuckets(env: NodeJS.ProcessEnv = process.env): string[] {
+  try {
+    const cfg = JSON.parse(env.FIREBASE_CONFIG ?? "{}") as { storageBucket?: string };
+    if (cfg.storageBucket) return [cfg.storageBucket];
+  } catch {
+    // fall through to the project's default names
+  }
+  const project = env.GCLOUD_PROJECT ?? env.GCP_PROJECT ?? "";
+  return project ? [`${project}.appspot.com`, `${project}.firebasestorage.app`] : [];
+}
+
+/**
+ * A Firebase Storage download URL for an object in `orgMedia/{orgId}/` of
+ * this project's bucket (production host, or the Storage emulator locally).
+ * Files there are write-once and can't be deleted by clients (storage.rules),
+ * so an approved photo can't be swapped for another at the same address.
  */
 export function isOrgMediaUrl(url: string, orgId: string): boolean {
   let u: URL;
@@ -141,11 +159,11 @@ export function isOrgMediaUrl(url: string, orgId: string): boolean {
     (u.protocol === "https:" && u.hostname === "firebasestorage.googleapis.com") ||
     (u.protocol === "http:" && isEmulator());
   if (!hostOk) return false;
-  const m = u.pathname.match(/^\/v0\/b\/[^/]+\/o\/(.+)$/);
-  if (!m) return false;
+  const m = u.pathname.match(/^\/v0\/b\/([^/]+)\/o\/(.+)$/);
+  if (!m || !ownBuckets().includes(m[1]!)) return false;
   let object: string;
   try {
-    object = decodeURIComponent(m[1]!);
+    object = decodeURIComponent(m[2]!);
   } catch {
     return false;
   }

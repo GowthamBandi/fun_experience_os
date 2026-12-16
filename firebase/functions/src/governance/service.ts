@@ -12,6 +12,7 @@ import type {
   ReissueOrganizerCodeCommand,
 } from "./model";
 import { newOrganizerCode, publicOrganizerDoc, slugify } from "./organizerOnboarding";
+import { recordRejectedApplicant } from "../identity/rejectedApplicants";
 
 const ENTITY_COLLECTION = {
   organizer: COLLECTIONS.organizers,
@@ -192,6 +193,10 @@ export async function decideGovernanceCase(command: GovernanceDecisionCommand, a
 
     if (onboarding && targetRef) {
       const applicantUid = targetId;
+      const applicantPhone = targetSnap!.data()?.phone;
+      if (command.outcome === "rejected" && typeof applicantPhone === "string" && applicantPhone.length > 0) {
+        recordRejectedApplicant(transaction, applicantPhone, command.caseId, now.toMillis());
+      }
       if (command.outcome === "approved") {
         extra = onboardApprovedOrganizer(transaction, firestore, { caseId: command.caseId, applicantUid, application: targetSnap!, actor, nextVersion });
       }
@@ -287,6 +292,13 @@ export async function reissueOrganizerActivationCode(command: ReissueOrganizerCo
 }
 
 export async function changeMarketplaceEntityStatus(command: EntityStatusCommand, actor: VerifiedActor) {
+  // Events have their own lifecycle; a moderation status here left them stuck
+  // (not cancellable, not refundable). The console offers "Cancel event".
+  if (command.entityType === "event") {
+    throw new DomainError("PRECONDITION", "Events can't be paused or blocked here.", {
+      nextStep: "Cancel the event instead (everyone is refunded), or ask the organizer to close bookings.",
+    });
+  }
   const firestore = db();
   return firestore.runTransaction(async (transaction) => {
     const prior = await replay(transaction, firestore, command.requestId, "governance.entity-status-changed", actor);

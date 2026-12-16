@@ -123,8 +123,8 @@ describe("events need a service city", () => {
     // Hyderabad switched off: a re-review edit (price) is refused, a capacity tweak (no review) still saves.
     await setCities([{ ...HYD, active: false }, BLR]);
     expect(await codeOf(call(saveEvent, { ...same, requestId: rid(), priceMinor: 10_000 }, owner))).toBe("PRECONDITION");
-    expect(await codeOf(call(saveEvent, { ...same, requestId: rid(), capacity: { max: 30, min: 6 } }, owner))).toBe("RESOLVED");
-    expect((await db().doc(`events/${id}`).get()).data()).toMatchObject({ status: "published", capacity: { maxPhysicalCapacity: 30 } });
+    expect(await codeOf(call(saveEvent, { ...same, requestId: rid(), capacity: { max: 25, min: 6 } }, owner))).toBe("RESOLVED");
+    expect((await db().doc(`events/${id}`).get()).data()).toMatchObject({ status: "published", capacity: { maxPhysicalCapacity: 25 } });
 
     // Moving it to a served city is allowed (re-review).
     const toBlr = { ...same, requestId: rid(), venue: { name: "Turf", area: "Koramangala", city: "Bengaluru", address: "80 Feet Road" } };

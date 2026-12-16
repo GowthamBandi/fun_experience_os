@@ -370,7 +370,7 @@ describe("events", () => {
     await db().doc(`experiences/${expId}`).update({ status: "approved" });
 
     await db().doc(`organizers/${ORG}`).update({ status: "paused" });
-    expect(await messageOf(pub(e1))).toMatch(/isn't active/);
+    expect(await messageOf(pub(e1))).toMatch(/paused this organizer/);
     await db().doc(`organizers/${ORG}`).update({ status: "active" });
 
     await db().doc(`commercialAgreements/ca-${ORG}`).update({ status: "pending" });
@@ -419,9 +419,12 @@ describe("events", () => {
     expect(await codeOf(call(saveEvent, { ...same, requestId: rid(), venue: { ...base.venue, lat: 17.4327, lng: 78.4100, pinned: true } }, owner))).toBe("RESOLVED");
     expect((await db().doc(`events/${id}`).get()).data()!.venue).toMatchObject({ lat: 17.4327, lng: 78.41, pinned: true });
     expect(await messageOf(call(saveEvent, { ...same, requestId: rid(), venue: { ...base.venue, lat: 17.4336, lng: 78.41, pinned: true } }, owner))).toMatch(/already booked/);
-    // capacity change: allowed, but not below seats taken
-    expect(await codeOf(call(saveEvent, { ...same, requestId: rid(), capacity: { max: 30, min: 6 } }, owner))).toBe("RESOLVED");
-    expect((await db().doc(`events/${id}`).get()).data()).toMatchObject({ status: "published", capacity: { maxPhysicalCapacity: 30 } });
+    // capacity change: allowed within 20% (at least 5) of the approved 20, not below seats taken
+    expect(await codeOf(call(saveEvent, { ...same, requestId: rid(), capacity: { max: 25, min: 6 } }, owner))).toBe("RESOLVED");
+    expect((await db().doc(`events/${id}`).get()).data()).toMatchObject({ status: "published", capacity: { maxPhysicalCapacity: 25 }, approvedCapacityMax: 20 });
+    // ATTACK: growing past that (even in small steps) is a material change: refused once booked.
+    expect(await messageOf(call(saveEvent, { ...same, requestId: rid(), capacity: { max: 26, min: 6 } }, owner))).toMatch(/capacity beyond the approved size/);
+    expect(await messageOf(call(saveEvent, { ...same, requestId: rid(), capacity: { max: 200, min: 6 } }, owner))).toMatch(/already booked/);
     expect((await db().doc(`eventCommercials/${id}`).get()).data()!.commissionBps).toBe(1200);
     expect(await codeOf(call(saveEvent, { ...same, requestId: rid(), capacity: { max: 2, min: 1, blocked: 1 } }, owner))).toBe("PRECONDITION");
 
@@ -433,6 +436,13 @@ describe("events", () => {
     expect(r.status).toBe("draft");
     expect((await db().doc(`events/${id2}`).get()).data()).toMatchObject({ status: "draft", publishedAt: null, priceMinor: 10_000 });
     expect((await db().doc(`eventCommercials/${id2}`).get()).exists).toBe(false); // snapshot dropped until re-published
+
+    // ATTACK: with no bookings, a big capacity jump goes back for review instead of selling at once.
+    const id3 = await approvedEvent(expId);
+    await pub(id3);
+    const ev3 = (await db().doc(`events/${id3}`).get()).data()!;
+    const r3 = await call(saveEvent, { ...eventInput(expId, { eventId: id3 }), startsAt: ev3.startsAt.toDate().toISOString(), capacity: { max: 200, min: 6 } }, owner);
+    expect(r3.status).toBe("draft");
   });
 
   test("setEventResponsibility enforces the invariant and scope", async () => {
@@ -494,6 +504,15 @@ describe("events", () => {
     expect(await codeOf(adminCancel(adminCtx(), "short"))).toBe("INVALID_INPUT");
     expect((await adminCancel(adminCtx())).status).toBe("cancelled");
     expect((await db().doc(`events/${id2}`).get()).data()).toMatchObject({ cancelledByRole: "admin", cancelledBy: "admin-0001" });
+  });
+
+  test("an event left in an old paused/blocked status can be cancelled (with refunds) by Chozo, not the organizer", async () => {
+    const id = await approvedEvent(expId);
+    await pub(id);
+    await db().doc(`events/${id}`).update({ status: "paused" });
+    expect(await codeOf(call(cancelEvent, { requestId: rid(), orgId: ORG, eventId: id, reason: "Heavy rain forecast for Sunday" }, owner))).toBe("PRECONDITION");
+    const r = await call(adminCancelEvent, { requestId: rid(), eventId: id, reason: "Venue safety certificate revoked" }, adminCtx());
+    expect(r.status).toBe("cancelled");
   });
 
   test("cancelling a submitted event also closes its pending governance case", async () => {

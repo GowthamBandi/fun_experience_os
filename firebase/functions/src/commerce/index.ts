@@ -21,6 +21,7 @@ export {
   setPayoutTaxes,
   buildPayoutFile,
   runSettlementCycle,
+  rewrapPayoutSecrets,
   proposeCommercialAgreement,
   decideCommercialAgreement,
   setPayoutAccount,

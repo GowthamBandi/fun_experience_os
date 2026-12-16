@@ -13,7 +13,7 @@
 import { call, callCode, callErr, phoneCtx, adminCtx, uniq, rid, db, Timestamp, commerce } from "./commerce-helpers";
 import * as identity from "../src/identity";
 import { decideCase } from "../src/governance/callables";
-import { decryptDetails, encryptDetails, maskUpi } from "../src/commerce/payoutAccounts";
+import { decryptDetails, encryptDetails, maskUpi, payoutKeys, rewrapPayoutSecrets } from "../src/commerce/payoutAccounts";
 import { setKycStorageStatForTests } from "../src/identity/kycDocuments";
 
 async function seedOwner(orgId: string, owner: string, staff?: string) {
@@ -133,6 +133,46 @@ describe("payout accounts", () => {
     expect(audits.size).toBe(1);
     expect(audits.docs[0]!.data()).toMatchObject({ actorUid: "owner-1", reason: "Paying settlement W46" });
     expect(JSON.stringify(audits.docs[0]!.data())).not.toContain("123456789012");
+  });
+
+  test("ATTACK: replacing a verified account tells the owner and raises a risk alert for the verifier", async () => {
+    const orgId = uniq("org-pay");
+    const owner = uniq("owner");
+    await seedOwner(orgId, owner);
+    await call(commerce.setPayoutAccount, bank(orgId), phoneCtx(owner));
+    // A first account raises no alert; every change notifies the owner.
+    expect((await db().collection("riskAlerts").where("orgId", "==", orgId).get()).size).toBe(0);
+    await call(commerce.decidePayoutAccount, { requestId: rid(), orgId, expectedVersion: 0, outcome: "verified", note: "Matched cancelled cheque" }, adminCtx("admin-a"));
+    await call(commerce.setPayoutAccount, bank(orgId, { accountNumber: "999988887777" }), phoneCtx(owner));
+    const alerts = await db().collection("riskAlerts").where("orgId", "==", orgId).get();
+    expect(alerts.docs.map((d) => d.data())).toEqual([expect.objectContaining({ kind: "payout-account-replaced", severity: "high" })]);
+    expect(JSON.stringify(alerts.docs[0]!.data())).not.toContain("999988887777");
+    const notes = await db().collection("userNotifications").where("recipientUid", "==", owner).get();
+    const changed = notes.docs.map((d) => d.data()).filter((n) => n.title === "Your payout account was changed");
+    expect(changed).toHaveLength(2);
+    expect(changed.map((n) => n.body).join(" ")).toContain("•••• 7777");
+  });
+
+  test("the payout key can be rotated: old data still opens, and the rewrap moves it to the new key", async () => {
+    const before = process.env.PAYOUT_ENCRYPTION_KEY;
+    try {
+      process.env.PAYOUT_ENCRYPTION_KEY = "old-key-material";
+      const orgId = uniq("org-rot");
+      const oldBox = encryptDetails(orgId, { accountNumber: "111122223333" });
+      await db().doc(`payoutSecrets/${orgId}`).set({ orgId, ...oldBox });
+      process.env.PAYOUT_ENCRYPTION_KEY = "new-key-material,old-key-material";
+      expect(decryptDetails(orgId, oldBox)).toEqual({ accountNumber: "111122223333" });
+      expect((await rewrapPayoutSecrets()).rewrapped).toBeGreaterThanOrEqual(1);
+      const stored = (await db().doc(`payoutSecrets/${orgId}`).get()).data()! as { iv: string; tag: string; data: string; keyId: string };
+      expect(stored.keyId).toBe(payoutKeys()[0]!.id);
+      // With the old key retired, the rewrapped data still opens.
+      process.env.PAYOUT_ENCRYPTION_KEY = "new-key-material";
+      expect(decryptDetails(orgId, stored)).toEqual({ accountNumber: "111122223333" });
+      expect(() => decryptDetails(orgId, oldBox)).toThrow();
+    } finally {
+      if (before === undefined) delete process.env.PAYOUT_ENCRYPTION_KEY;
+      else process.env.PAYOUT_ENCRYPTION_KEY = before;
+    }
   });
 
   test("a ciphertext is bound to its organizer", () => {

@@ -33,7 +33,7 @@ export const myAccess = callable((_data, context) => myAccessService(requirePhon
 export const submitOrganizerApplication = callable(async (data, context) => {
   const actor = await requireCustomerAction(context);
   return submitOrganizerApplicationService(parseOrganizerApplication(data), actor);
-});
+}, codes);
 
 export const redeemOrganizerCode = callable(
   (data, context) => redeemOrganizerCodeService(parseCode(data), requirePhoneUser(context)),

@@ -40,6 +40,11 @@ export async function updateMyProfile(command: UpdateProfileCommand, actor: Phon
     if (typeof stored === "string" && stored !== command.birthDate) {
       throw new DomainError("NOT_PERMITTED", "Your date of birth can't be changed in the app. Contact support to correct it.");
     }
+    // Gender too: women-only and men-only listings read it.
+    const storedGender = safetySnap.data()?.gender;
+    if (typeof storedGender === "string" && storedGender !== command.gender) {
+      throw new DomainError("NOT_PERMITTED", "Your gender can't be changed in the app. Contact support to correct it.");
+    }
     const now = serverNow();
     tx.set(
       userRef,

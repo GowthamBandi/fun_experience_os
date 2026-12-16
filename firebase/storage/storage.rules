@@ -49,8 +49,9 @@ service firebase.storage {
       allow read: if signedIn() || isAdmin();
       allow create: if canEditExperiences(orgId) && resource == null
         && request.resource.size < 8 * 1024 * 1024 && isImage();
-      allow delete: if canEditExperiences(orgId);
-      allow update: if false;
+      // Write-once and never deleted by clients: a photo approved on a
+      // listing can't be swapped by re-uploading at the same path.
+      allow update, delete: if false;
     }
 
     // Category covers uploaded by Chozo operations in the super admin.

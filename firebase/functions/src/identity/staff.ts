@@ -1,8 +1,10 @@
 import { FieldValue, type DocumentSnapshot, type Transaction } from "firebase-admin/firestore";
 import {
   actorRole,
+  allows,
   assertCanGrant,
   requirePermission,
+  assertOrganizerActive,
   type EventScope,
   type Membership,
   type Permission,
@@ -67,6 +69,17 @@ function assertCanManage(manager: Membership, target: { permissions: Permission[
   }
 }
 
+async function inviterStillGrants(tx: Transaction, orgId: string, invite: FirebaseFirestore.DocumentData): Promise<boolean> {
+  const inviter = (await tx.get(memberRef(orgId, String(invite.invitedBy)))).data() as Membership | undefined;
+  if (!inviter || !allows(inviter, "staff.manage")) return false;
+  try {
+    assertCanGrant(inviter, invite.permissions as Permission[], invite.eventScope as EventScope);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function assertOrganizerOpen(snap: DocumentSnapshot) {
   const status = snap.data()?.status;
   if (!snap.exists || (status !== "active" && status !== "paused")) {
@@ -124,6 +137,8 @@ export async function inviteStaff(command: InviteStaffCommand, actor: PhoneActor
     await assertEventsBelong(tx, command.orgId, command.eventScope);
 
     assertOrganizerOpen(orgSnap);
+    // A paused organizer runs what it has; it doesn't add people.
+    if (orgSnap.data()?.status !== "active") await assertOrganizerActive(command.orgId, tx);
     assertCanGrant(manager, command.permissions, command.eventScope);
     if (usersSnap.docs.some((u) => u.id === actor.uid)) throw new DomainError("INVALID_INPUT", "You can't invite yourself.");
     if (existingMembers.some((m) => m.exists && m.data()?.status === "active")) {
@@ -279,6 +294,12 @@ export async function redeemStaffCode(command: { code: string }, actor: PhoneAct
     if (prior?.status === "active") return fail("already-member", ids);
     const orgStatus = orgSnap.data()?.status;
     if (!orgSnap.exists || (orgStatus !== "active" && orgStatus !== "paused")) return fail("organizer-unavailable", ids);
+    // An invite is only as good as its sender, as of now: a manager removed
+    // (or narrowed) after inviting can't leave an accomplice a way in.
+    if (typeof invite.invitedBy === "string" && !(await inviterStillGrants(tx, orgId, invite))) {
+      tx.update(match.ref, { status: "cancelled", codeHash: FieldValue.delete(), cancelReason: "The person who sent it no longer manages the team.", updatedAt: serverNow() });
+      return fail("invite-withdrawn", ids);
+    }
 
     const now = serverNow();
     const membership = {

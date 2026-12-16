@@ -25,6 +25,7 @@ import {
   type PhoneActor,
 } from "./common";
 import type { OrganizerApplicationCommand } from "./model";
+import { rejectedRecently } from "./rejectedApplicants";
 
 const SUBMIT_ACTION = "identity.organizer-application-submitted";
 
@@ -49,7 +50,11 @@ export async function submitOrganizerApplication(command: OrganizerApplicationCo
   return firestore.runTransaction(async (tx) => {
     const prior = await readReceipt(tx, actor.uid, command.requestId, SUBMIT_ACTION);
     if (prior) return { ...prior, replayed: true };
-    const [appSnap, caseSnap] = await Promise.all([tx.get(appRef), tx.get(caseRef)]);
+    const [appSnap, caseSnap, rejectedBefore] = await Promise.all([
+      tx.get(appRef),
+      tx.get(caseRef),
+      rejectedRecently(tx, actor.phone, Date.now()),
+    ]);
     const now = serverNow();
     const existing = appSnap.data();
     const status = existing?.status as string | undefined;
@@ -59,7 +64,8 @@ export async function submitOrganizerApplication(command: OrganizerApplicationCo
         nextStep: "Enter your Organizer Code, or ask Chozo support for a new one.",
       });
     }
-    if (status === "rejected") {
+    // Rejected, then deleted the account and came back with the same phone.
+    if (status === "rejected" || (status === undefined && rejectedBefore)) {
       throw new DomainError("PRECONDITION", "Your organizer application was not approved.", {
         nextStep: "Contact Chozo support if your circumstances have changed.",
       });

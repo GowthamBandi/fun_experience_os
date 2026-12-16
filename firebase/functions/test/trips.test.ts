@@ -401,6 +401,89 @@ describe("live operations and the manifest", () => {
   });
 });
 
+describe("marketplace trust (organizer status, sold terms, approved limits)", () => {
+  const revise = async (w: World, over: Record<string, unknown>) => {
+    await call(trips.saveTripDraft, { requestId: rid(), orgId: w.orgId, hostTripId: w.hostTripId, draft: draft(w.hostTripId, over), forLive: true }, phoneCtx(w.owner));
+  };
+
+  test("ATTACK: a paused organizer runs its bookings but sells nothing new; a blocked one does nothing", async () => {
+    const w = await liveTrip();
+    const cust = uniq("cust");
+    await book(w, cust);
+    const lead = phoneCtx(`${w.owner}-lead`);
+    await db().doc(`organizers/${w.orgId}`).update({ status: "paused" });
+    // Nothing sells and nothing grows.
+    expect(await callCode(trips.reserveTripSeats, reserveInput(w), phoneCtx(uniq("cust")))).toBe("SESSION_NOT_BOOKABLE");
+    expect(await callCode(trips.setDepartureSeats, { requestId: rid(), orgId: w.orgId, departureId: w.d2, seats: 8 }, lead)).toBe("PRECONDITION");
+    await call(trips.setSalesClosed, { requestId: rid(), orgId: w.orgId, departureId: w.d2, closed: true }, lead);
+    expect(await callCode(trips.setSalesClosed, { requestId: rid(), orgId: w.orgId, departureId: w.d2, closed: false }, lead)).toBe("PRECONDITION");
+    expect(await callCode(trips.addTripDeparture, {
+      requestId: rid(), orgId: w.orgId, tripId: w.tripId,
+      departure: { id: `${w.hostTripId}-d3`, start: iso(60 * DAY), end: iso(62 * DAY), seatsTotal: 10, priceDelta: 0 },
+    }, phoneCtx(w.owner))).toBe("PRECONDITION");
+    // Existing bookings still run: the manifest and updates work.
+    await call(trips.getTripManifest, { orgId: w.orgId, departureId: w.d1 }, phoneCtx(w.owner));
+    await call(trips.postDepartureUpdate, { requestId: rid(), orgId: w.orgId, departureId: w.d1, text: "Pickup is at Gate 3" }, lead);
+    // Blocked: every team action is refused.
+    await db().doc(`organizers/${w.orgId}`).update({ status: "blocked" });
+    const err = await callErr(trips.getTripManifest, { orgId: w.orgId, departureId: w.d1 }, phoneCtx(w.owner));
+    expect(err.code).toBe("PRECONDITION");
+    expect(await callCode(trips.postDepartureUpdate, { requestId: rid(), orgId: w.orgId, departureId: w.d1, text: "Pickup is at Gate 4" }, lead)).toBe("PRECONDITION");
+    expect(await callCode(trips.cancelDeparture, { requestId: rid(), orgId: w.orgId, departureId: w.d1, reason: "Landslide on the ghat road" }, phoneCtx(w.owner))).toBe("PRECONDITION");
+  });
+
+  test("ATTACK: a booking keeps the refund policy it was sold under", async () => {
+    const w = await liveTrip({ refund: "flexible" });
+    const cust = uniq("cust");
+    const r = await book(w, cust);
+    expect((await booking(r.bookingId)).refundPolicy).toBe("flexible");
+    // The organizer switches the trip to strict and Chozo approves the revision.
+    await revise(w, { refund: "strict" });
+    await call(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId: w.orgId, hostTripId: w.hostTripId }, phoneCtx(w.owner));
+    const v = (await db().doc(`tripDrafts/${w.hostTripId}`).get()).data()!.version;
+    await call(trips.reviewTrip, { requestId: rid(), hostTripId: w.hostTripId, expectedVersion: v, outcome: "approved", note: "" }, adminCtx("ops-1"));
+    const out = await call<{ refund: number }>(trips.cancelTripBooking, { requestId: rid(), bookingId: r.bookingId }, phoneCtx(cust));
+    expect(out.refund).toBe(4000 * refundPercent("flexible", 39) / 100);
+    expect(refundPercent("flexible", 39)).toBeGreaterThan(refundPercent("strict", 39));
+  });
+
+  test("ATTACK: a revision can't move a booked date (submit, or approval after a booking arrives)", async () => {
+    const w = await liveTrip();
+    const cust = uniq("cust");
+    await book(w, cust);
+    const moved = (shift: number) => draft(w.hostTripId).departures.map((d: { id: string; start: string; end: string }) =>
+      d.id === w.d1 ? { ...d, start: iso(40 * DAY + shift), end: iso(42 * DAY + shift) } : d);
+    await revise(w, { departures: moved(3 * DAY) });
+    expect(await callCode(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId: w.orgId, hostTripId: w.hostTripId }, phoneCtx(w.owner))).toBe("PRECONDITION");
+    // Moving the unbooked d2 is fine at submit; a booking on it before review blocks approval.
+    const d2moved = draft(w.hostTripId).departures.map((d: { id: string; start: string; end: string }) =>
+      d.id === w.d2 ? { ...d, start: iso(11 * DAY), end: iso(13 * DAY) } : d);
+    await revise(w, { departures: d2moved });
+    await call(trips.submitTrip, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId: w.orgId, hostTripId: w.hostTripId }, phoneCtx(w.owner));
+    await book(w, uniq("cust"), { departureId: w.d2, payInFull: true });
+    const v = (await db().doc(`tripDrafts/${w.hostTripId}`).get()).data()!.version;
+    expect(await callCode(trips.reviewTrip, { requestId: rid(), hostTripId: w.hostTripId, expectedVersion: v, outcome: "approved", note: "" }, adminCtx("ops-1"))).toBe("PRECONDITION");
+    expect(Math.abs((await dep(w.d2)).start.toMillis() - (Date.now() + 10 * DAY))).toBeLessThan(5 * 60_000);
+  });
+
+  test("ATTACK: seats stay within the approved group size; new dates keep the approved price and length", async () => {
+    const w = await liveTrip();
+    const owner = phoneCtx(w.owner);
+    expect(await callCode(trips.setDepartureSeats, { requestId: rid(), orgId: w.orgId, departureId: w.d1, seats: 11 }, owner)).toBe("PRECONDITION");
+    await call(trips.setDepartureSeats, { requestId: rid(), orgId: w.orgId, departureId: w.d1, seats: 10 }, owner);
+    const add = (id: string, over: Record<string, unknown>) => callCode(trips.addTripDeparture, {
+      requestId: rid(), orgId: w.orgId, tripId: w.tripId,
+      departure: { id: `${w.hostTripId}-${id}`, start: iso(60 * DAY), end: iso(62 * DAY), seatsTotal: 10, priceDelta: 0, ...over },
+    }, owner);
+    // Approved price differences are 0 and 500.
+    expect(await add("cheap", { priceDelta: -3000 })).toBe("PRECONDITION");
+    expect(await add("dear", { priceDelta: 5000 })).toBe("PRECONDITION");
+    expect(await add("long", { end: iso(66 * DAY) })).toBe("PRECONDITION");
+    expect(await add("far", { start: iso(600 * DAY), end: iso(602 * DAY) })).toBe("PRECONDITION");
+    expect(await add("ok", { priceDelta: 500 })).toBe("OK");
+  });
+});
+
 describe("waitlist", () => {
   /** A live trip whose first departure is sold out: 4 seats, 4 booked. */
   async function soldOut() {

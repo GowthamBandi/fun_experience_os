@@ -71,6 +71,13 @@ test("pausing an organizer requires a reason and creates an audit event", async 
   expect((await firestore.collection("auditEvents").get()).size).toBe(1);
 });
 
+test("events can't be put into a pause/block status (they are cancelled with refunds instead)", async () => {
+  await firestore.doc("events/event-009").set({ status: "published", orgId: "organizer-002", version: 1 });
+  await expect(changeMarketplaceEntityStatus({ requestId: "request-0009", entityType: "event", entityId: "event-009", expectedVersion: 1, status: "paused", reason: "Reports of unsafe venue." }, actor))
+    .rejects.toMatchObject({ code: "PRECONDITION" });
+  expect((await firestore.doc("events/event-009").get()).data()?.status).toBe("published");
+});
+
 test("a finalized case cannot be decided twice with a new request ID", async () => {
   await seedOrganizerCase();
   await decideGovernanceCase({ requestId: "request-0005", caseId: "governance-001", expectedVersion: 0, outcome: "rejected", note: "Beneficiary identity did not match." }, actor);

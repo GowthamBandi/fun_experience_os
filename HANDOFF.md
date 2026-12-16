@@ -24,6 +24,13 @@ stay on purpose. Details in the app repo's `HANDOFF.md`.
 - Console uses the new Chozo logo (`apps/operations-web/public/brand/chozo-mark.png`, `app/icon.png`).
 Deploy: functions `resetOperatorAuthenticator`, `exportMyData` with the app build that calls them.
 
+## Marketplace trust (16 Dec 2026, branch `claude/marketplace-trust`)
+
+Organizer status now matters everywhere: **paused** = runs existing bookings, sells and lists nothing new; **blocked** = no team action, Chozo cancels and refunds from the console. Bookings keep the refund terms they were sold with; booked trip dates can't move; seats, new dates' prices and event capacity stay within what was approved (bigger changes go to review). Listing photos must be in our own bucket and are write-once. Staff invites die with their sender's access. Gender is set once. Rejected organizer applicants are remembered for 12 months by a peppered phone hash. Payout account changes notify the owner and flag the verifier; the payout key can be rotated. Details: `docs/API_CONTRACT.md` → "Organizer status and approved terms".
+
+Deploy (when approved): all functions (permissions changed), `storage.rules`, plus the new scheduled `rewrapPayoutSecrets`; `submitOrganizerApplication` now binds `CODE_PEPPER`.
+App follow-ups: the privacy policy needs a line on keeping a one-way hash of a rejected applicant's phone for 12 months; consider asking for a recent sign-in before changing the payout account.
+
 ## Where work stopped (27 Nov 2026)
 
 Read the app repo's `HANDOFF.md` section "Where work stopped" (the open task list and the

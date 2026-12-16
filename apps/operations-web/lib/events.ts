@@ -37,8 +37,8 @@ export const OPEN_STATUSES = ["published", "booking-closed", "live"] as const;
  */
 export const DRAFT_STATUSES = ["draft", "submitted", "under-review", "changes-requested", "approved", "rejected", "paused", "blocked", "active"] as const;
 
-/** Statuses adminCancelEvent accepts (catalog/events.ts PRE_COMPLETED). */
-const CANCELLABLE = new Set(["draft", "submitted", "changes-requested", "approved", "published", "booking-closed", "live"]);
+/** Statuses adminCancelEvent accepts (catalog/events.ts PRE_COMPLETED + OFF_LIFECYCLE). */
+const CANCELLABLE = new Set(["draft", "submitted", "changes-requested", "approved", "published", "booking-closed", "live", "paused", "blocked", "active", "under-review", "resolved"]);
 
 export function isCancellable(status: unknown): boolean {
   return CANCELLABLE.has(String(status ?? ""));

@@ -149,6 +149,28 @@ export async function deleteTripDraftCommand(uid: string, data: unknown) {
 
 // ------------------------------------------------------------------ submitTrip
 
+/**
+ * Departures people booked keep their dates: a revision that moves one is
+ * refused (bookings would silently keep the old date). The organizer cancels
+ * that date (everyone is refunded in full) and adds a new one instead.
+ */
+function assertBookedDatesKept(draft: ReturnType<typeof parseTripDraft>, existing: Map<string, Json>): void {
+  const moved = draft.departures.filter((dep) => {
+    const prev = existing.get(dep.id);
+    if (!prev || ((prev.seatsTaken as number) ?? 0) === 0 || prev.cancelled === true) return false;
+    // Within a minute is the same time (a draft round-trips its dates as text).
+    const off = (at: unknown, text: string) => Math.abs((at as Timestamp).toMillis() - Date.parse(text)) >= 60_000;
+    return off(prev.start, dep.start) || off(prev.end, dep.end);
+  });
+  if (moved.length > 0) {
+    throw precondition(
+      "People have booked a date this revision moves, so its dates can't change.",
+      "Keep that date as it is. To move it, cancel the date (everyone is refunded in full) and add a new one.",
+      { departureIds: moved.map((d) => d.id) }
+    );
+  }
+}
+
 export async function submitTripCommand(uid: string, data: unknown) {
   const d = obj(data);
   const rid = requestId(d.requestId);
@@ -173,6 +195,7 @@ export async function submitTripCommand(uid: string, data: unknown) {
     if (cur.tripId) {
       const deps = await tx.get(db().collection(T.tripDepartures).where("tripId", "==", cur.tripId));
       live = new Set(deps.docs.map((x) => x.id));
+      assertBookedDatesKept(draft, new Map(deps.docs.map((x) => [x.id, x.data()])));
     }
     const missing = firstIncomplete(draft, now.toMillis(), live);
     if (missing) throw precondition(missing, "Finish that step in the trip builder, then submit again.");
@@ -268,6 +291,8 @@ export async function reviewTripCommand(actor: VerifiedActor, data: unknown) {
         tx.get(organizerRef(orgId)),
       ]);
       const existing = new Map(depSnap.docs.map((x) => [x.id, x.data()]));
+      // Bookings may have arrived while the revision waited for review.
+      assertBookedDatesKept(draft, existing);
       const operator = organizerName(org.data());
       tx.set(tRef, {
         orgId,

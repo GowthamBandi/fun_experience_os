@@ -100,7 +100,8 @@ export type CodeFailureReason =
   | "expired"
   | "no-invite"
   | "already-member"
-  | "organizer-unavailable";
+  | "organizer-unavailable"
+  | "invite-withdrawn";
 
 /**
  * Security signal for the `code_failures` metric. Never the attempted code.
@@ -170,6 +171,11 @@ export function codeRefused(reason: CodeFailureReason): DomainError {
   if (reason === "already-member") {
     return new DomainError("CONFLICT", "You already have access to this organizer.", {
       nextStep: "Open the organizer workspace from your profile.",
+    });
+  }
+  if (reason === "invite-withdrawn") {
+    return new DomainError("PRECONDITION", "This invite was withdrawn: the person who sent it no longer manages this organizer's team.", {
+      nextStep: "Ask the organizer's owner for a new invite.",
     });
   }
   if (reason === "organizer-unavailable") {

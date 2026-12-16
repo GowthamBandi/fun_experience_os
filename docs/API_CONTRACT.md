@@ -88,6 +88,21 @@ This is the canonical callable API used by Chozo (Flutter) and the Operations Co
 
 **Notifications.** Every `userNotifications` document carries `kind`, `title`, `body`, `read`, `createdAt` and a deep link `link: { type: "event"|"booking"|"ticket"|"organizer"|"application"|"experience", id }`. The recipient may flip only `read` (rules).
 
+## Organizer status and approved terms (marketplace trust)
+
+- **Organizer status** (`organizers/{orgId}.status`, set by admins with `setMarketplaceEntityStatus`), checked in `requirePermission` for every team action:
+  - `paused`: nothing new is sold or listed. Refused (`PRECONDITION`, `details.facts.reason: "organizer-paused"`): `experiences.submit`, `events.submit`, `events.publish` (so also `addTripDeparture`), raising `setDepartureSeats`, reopening sales (`setSalesClosed` with `closed: false`), and `inviteStaff`. `reserveSeat` / `reserveTripSeats` are `SESSION_NOT_BOOKABLE`. The team still runs existing bookings: scan, check-in, boarding, manifest, attendee list, departure updates.
+  - `blocked`: every team action is refused (`reason: "organizer-blocked"`), including `setPayoutAccount` and cancelling; nothing sells. Chozo cancels and refunds from the console (`adminCancelEvent`).
+  - Events are no longer given `paused` / `blocked` / `active` statuses (`setMarketplaceEntityStatus` with `entityType: "event"` is `PRECONDITION`); an event left in one of those statuses can be cancelled (with refunds) by `adminCancelEvent`.
+- **Bookings keep the terms they were sold with.** Trip bookings store `refundPolicy` at reservation; cancellation uses it (older bookings fall back to the trip's current policy). Event bookings already froze their cancellation rules.
+- **Booked trip dates can't move.** `submitTrip` and `reviewTrip` (approval) refuse a revision that changes the start or end (by a minute or more) of a departure with seats taken (`details.departureIds`). Cancel that date (full refunds) and add a new one instead.
+- **Approved limits.** `setDepartureSeats` can't go above the trip's approved `groupMax`. `addTripDeparture` requires a `priceDelta` within the range of the trip's open approved dates, the same length as one of them (±1 h), and a start at most 18 months ahead. A published event's `capacity.max` may grow to max(120%, +5) of `approvedCapacityMax` (recorded at the first live edit); beyond that it is a material change: refused once booked, otherwise back to review.
+- **Listing photos.** `orgMedia` URLs must point to this project's own Storage bucket (`FIREBASE_CONFIG.storageBucket`, else `{project}.appspot.com` / `{project}.firebasestorage.app`); Storage rules make `orgMedia` files write-once (no client update or delete).
+- **Staff invites** are checked against the sender at redemption: if the sender is no longer an active member who could grant that invite now, it is cancelled and redemption is `PRECONDITION` ("invite withdrawn").
+- **Gender** is set once, like the date of birth (`updateMyProfile` → `NOT_PERMITTED` on a change; support corrects it).
+- **Rejected organizer applicants.** A rejection stores `rejectedApplicants/{HMAC(CODE_PEPPER, phone)}` (`caseId`, `rejectedAt`, `expiresAt` = +365 days; no phone, no uid; server-only). `submitOrganizerApplication` (now bound to `CODE_PEPPER`) refuses that phone until `expiresAt`, even from a new account.
+- **Payout accounts.** Every change notifies the owner ("Your payout account was changed"); replacing a `verified` account raises a `payout-account-replaced` risk alert (high). `PAYOUT_ENCRYPTION_KEY` may hold `"new,old"`: new data uses the first key, older data still opens, and the daily `rewrapPayoutSecrets` job (03:30 IST) re-encrypts it under the first (`keyId` on each `payoutSecrets` doc).
+
 ## Platform (`src/platform`)
 
 | Callable | Caller | Input | Output / effect |

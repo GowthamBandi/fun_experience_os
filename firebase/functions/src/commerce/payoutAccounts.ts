@@ -14,12 +14,13 @@
 
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import type { Transaction } from "firebase-admin/firestore";
-import { readMembership } from "../access/permissions";
+import { readMembership, readOrganizerStatus } from "../access/permissions";
 import { writeAudit } from "../platform/audit";
 import { db, serverNow, type Timestamp } from "../platform/firestore";
 import { DomainError, notFound, precondition } from "../platform/errors";
 import { notify } from "../platform/notify";
 import { SECRET_NAMES, secret } from "../platform/security";
+import { raiseRiskAlert } from "./shared";
 
 export const PAYOUT_COLLECTIONS = {
   accounts: "payoutAccounts",
@@ -103,26 +104,79 @@ export function maskUpi(upiId: string): string {
 
 const KEY_VERSION = 1;
 
-function key(): Buffer {
-  // Any length of secret material → a 32-byte AES key.
-  return createHash("sha256").update(secret(SECRET_NAMES.payoutEncryptionKey)).digest();
+/**
+ * PAYOUT_ENCRYPTION_KEY holds the current key, optionally followed by older
+ * ones ("new,old"): new data uses the first; data written under an older key
+ * still decrypts, and rewrapPayoutSecrets moves it to the first. To rotate:
+ * set "NEW,OLD", deploy, wait for one daily rewrap (or run it), then set "NEW".
+ */
+export function payoutKeys(material: string = secret(SECRET_NAMES.payoutEncryptionKey)): { id: string; key: Buffer }[] {
+  return material
+    .split(",")
+    .map((m) => m.trim())
+    .filter((m) => m.length > 0)
+    // Any length of secret material → a 32-byte AES key; its id is a short fingerprint (not the key).
+    .map((m) => {
+      const key = createHash("sha256").update(m).digest();
+      return { id: createHash("sha256").update(key).digest("hex").slice(0, 12), key };
+    });
 }
 
+function key(): Buffer {
+  return payoutKeys()[0]!.key;
+}
+
+export const currentPayoutKeyId = (): string => payoutKeys()[0]!.id;
+
 /** AES-256-GCM; the org id is bound as additional data, so a ciphertext can't be moved to another org. */
-export function encryptDetails(orgId: string, details: PayoutDetails): { iv: string; tag: string; data: string; keyVersion: number } {
+export function encryptDetails(orgId: string, details: PayoutDetails): { iv: string; tag: string; data: string; keyVersion: number; keyId: string } {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key(), iv);
   cipher.setAAD(Buffer.from(`payout:${orgId}`));
   const data = Buffer.concat([cipher.update(JSON.stringify(details), "utf8"), cipher.final()]);
-  return { iv: iv.toString("base64"), tag: cipher.getAuthTag().toString("base64"), data: data.toString("base64"), keyVersion: KEY_VERSION };
+  return { iv: iv.toString("base64"), tag: cipher.getAuthTag().toString("base64"), data: data.toString("base64"), keyVersion: KEY_VERSION, keyId: currentPayoutKeyId() };
 }
 
-export function decryptDetails(orgId: string, box: { iv: string; tag: string; data: string }): PayoutDetails {
-  const decipher = createDecipheriv("aes-256-gcm", key(), Buffer.from(box.iv, "base64"));
-  decipher.setAAD(Buffer.from(`payout:${orgId}`));
-  decipher.setAuthTag(Buffer.from(box.tag, "base64"));
-  const out = Buffer.concat([decipher.update(Buffer.from(box.data, "base64")), decipher.final()]);
-  return JSON.parse(out.toString("utf8")) as PayoutDetails;
+export function decryptDetails(orgId: string, box: { iv: string; tag: string; data: string; keyId?: string }): PayoutDetails {
+  const keys = payoutKeys();
+  // The key the box names first; boxes from before key ids try each (GCM's tag rejects a wrong key).
+  const order = box.keyId ? [...keys.filter((k) => k.id === box.keyId), ...keys.filter((k) => k.id !== box.keyId)] : keys;
+  let last: unknown = null;
+  for (const k of order) {
+    try {
+      const decipher = createDecipheriv("aes-256-gcm", k.key, Buffer.from(box.iv, "base64"));
+      decipher.setAAD(Buffer.from(`payout:${orgId}`));
+      decipher.setAuthTag(Buffer.from(box.tag, "base64"));
+      const out = Buffer.concat([decipher.update(Buffer.from(box.data, "base64")), decipher.final()]);
+      return JSON.parse(out.toString("utf8")) as PayoutDetails;
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw last ?? new Error("No payout key configured.");
+}
+
+/** Re-encrypts stored bank details written under an older key (daily; a handful of organizers). */
+export async function rewrapPayoutSecrets(limit = 500): Promise<{ rewrapped: number; unreadable: number }> {
+  const current = currentPayoutKeyId();
+  const snap = await db().collection(PAYOUT_COLLECTIONS.secrets).limit(limit).get();
+  let rewrapped = 0;
+  // Under none of the configured keys: left as it is (never overwritten) and counted, so the job log shows it.
+  let unreadable = 0;
+  for (const d of snap.docs) {
+    const box = d.data() as { orgId: string; iv: string; tag: string; data: string; keyId?: string };
+    if (box.keyId === current) continue;
+    let details: PayoutDetails;
+    try {
+      details = decryptDetails(box.orgId ?? d.id, box);
+    } catch {
+      unreadable++;
+      continue;
+    }
+    await d.ref.update({ ...encryptDetails(box.orgId ?? d.id, details), rewrappedAt: serverNow() });
+    rewrapped++;
+  }
+  return { rewrapped, unreadable };
 }
 
 /* ---------------------------------------------------------------- commands */
@@ -137,10 +191,16 @@ export async function setPayoutAccountCommand(
 ): Promise<{ orgId: string; status: PayoutStatus; masked: string; replayed: boolean }> {
   const receipt = db().collection("commandReceipts").doc(`setPayoutAccount_${uid}_${input.requestId}`);
   return db().runTransaction(async (tx) => {
-    const m = await readMembership(input.orgId, uid, tx);
+    const [m, orgStatus] = await Promise.all([readMembership(input.orgId, uid, tx), readOrganizerStatus(input.orgId, tx)]);
     if (!m || m.status !== "active" || m.role !== "owner") {
       throw new DomainError("NOT_PERMITTED", "Only the organizer owner can change where payouts go.", {
         nextStep: "Ask the owner of this organizer to add the payout account.",
+      });
+    }
+    if (orgStatus === "blocked") {
+      throw new DomainError("PRECONDITION", "Chozo has blocked this organizer, so its payout account can't change.", {
+        nextStep: "Contact Chozo support.",
+        facts: { reason: "organizer-blocked" },
       });
     }
     const r = await tx.get(receipt);
@@ -165,6 +225,25 @@ export async function setPayoutAccountCommand(
     };
     const details: PayoutDetails = input.method === "bank" ? { accountNumber: input.accountNumber } : { upiId: input.upiId };
     tx.set(accountRef(input.orgId), doc);
+    // The owner hears about every change (a stolen session changing it shows up at once),
+    // and replacing a verified account is flagged for the verifying admin.
+    notify(tx, {
+      recipientUid: uid,
+      kind: "payout-account",
+      title: "Your payout account was changed",
+      body: `Payouts will go to ${masked} once Chozo verifies it. If you didn't make this change, contact Chozo support now.`,
+      dedupeKey: `payout-account:${input.orgId}:v${doc.version}`,
+      link: { type: "organizer", id: input.orgId },
+    });
+    if (prev.exists && prev.data()!.status === "verified") {
+      raiseRiskAlert(tx, `payout-account-replaced_${input.orgId}_v${doc.version}`, {
+        kind: "payout-account-replaced",
+        severity: "high",
+        orgId: input.orgId,
+        summary: `A verified payout account was replaced (${String(prev.data()!.masked)} → ${masked}). Check with the owner before verifying.`,
+        detail: { orgId: input.orgId, from: prev.data()!.masked, to: masked, by: uid },
+      });
+    }
     tx.set(secretRef(input.orgId), { orgId: input.orgId, ...encryptDetails(input.orgId, details), updatedAt: now });
     writeAudit(tx, {
       action: "payout.account-submitted",

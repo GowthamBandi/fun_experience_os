@@ -159,7 +159,9 @@ describe("bookings and reviews", () => {
 describe("actions", () => {
   it("allows admin cancel only in the server's pre-completed statuses", () => {
     for (const s of ["draft", "submitted", "changes-requested", "approved", "published", "booking-closed", "live"]) expect(isCancellable(s)).toBe(true);
-    for (const s of ["completed", "cancelled", "paused", "blocked", "active", undefined]) expect(isCancellable(s)).toBe(false);
+    for (const s of ["completed", "cancelled", undefined]) expect(isCancellable(s)).toBe(false);
+    // Stuck in an old moderation status: Chozo can still cancel (and refund) it.
+    for (const s of ["paused", "blocked", "active", "under-review", "resolved"]) expect(isCancellable(s)).toBe(true);
   });
   it("flags statuses the lifecycle doesn't know", () => {
     expect(isOffLifecycle("paused")).toBe(true);

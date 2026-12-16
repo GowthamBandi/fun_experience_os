@@ -123,6 +123,26 @@ describe("inviteStaff", () => {
 });
 
 describe("redeemStaffCode", () => {
+  test("ATTACK: an invite from a manager who has since been removed can't be redeemed", async () => {
+    const res = await invite(manager);
+    await revokeStaff(parseRevokeStaff({ requestId: rid("revoke"), orgId: ORG, uid: manager.uid, reason: "Left the company" }), owner);
+    await expectCode(redeem(res.code), "PRECONDITION");
+    const f = h.firestore();
+    expect((await f.doc(`memberships/${ORG}__${newbie.uid}`).get()).exists).toBe(false);
+    const inv = (await f.doc(`staffInvites/${res.inviteId}`).get()).data()!;
+    expect(inv.status).toBe("cancelled");
+    expect(inv).not.toHaveProperty("codeHash");
+  });
+
+  test("ATTACK: an invite granting more than its sender now holds can't be redeemed", async () => {
+    const res = await invite(manager, { permissions: ["tickets.scan", "attendees.view"] });
+    await h.firestore().doc(`memberships/${ORG}__${manager.uid}`).update({ permissions: ["staff.manage", "tickets.scan"] });
+    await expectCode(redeem(res.code), "PRECONDITION");
+    // The owner's invites stay good.
+    const mine = await invite(owner, { phone: "98111 11111" });
+    await expect(redeem(mine.code, imposter)).resolves.toEqual({ orgId: ORG });
+  });
+
   test("the invited phone redeems once: membership active with exactly the grant", async () => {
     const res = await invite(owner, { permissions: CHECK_IN, eventScope: ["event-ours-01"] });
     await expect(redeem(res.code)).resolves.toEqual({ orgId: ORG });

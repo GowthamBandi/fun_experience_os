@@ -53,6 +53,12 @@ export const MAX_AHEAD_MS = 400 * 24 * HOUR;
 export const LIVE_WINDOW_MS = 3 * HOUR;
 
 const PRE_COMPLETED = ["draft", "submitted", "changes-requested", "approved", "published", "booking-closed", "live"];
+/**
+ * Statuses an old console wrote on events through setMarketplaceEntityStatus
+ * (the lifecycle doesn't know them). Only Chozo can cancel such an event,
+ * which refunds every booking like any other cancellation.
+ */
+export const OFF_LIFECYCLE = ["paused", "blocked", "active", "under-review", "resolved"];
 const PHASE_ORDER = ["published", "booking-closed", "live", "completed"] as const;
 type Phase = (typeof PHASE_ORDER)[number];
 
@@ -146,8 +152,26 @@ async function hasBookings(tx: Transaction, eventId: string, ev: Json): Promise<
 
 const tsEq = (a: unknown, b: Timestamp) => a instanceof Timestamp && a.toMillis() === b.toMillis();
 
+/**
+ * Capacity Chozo approved for a published event: recorded at its first live
+ * edit (until then the current capacity is the approved one).
+ */
+export function approvedCapacity(ev: Json): number {
+  const recorded = Number(ev.approvedCapacityMax);
+  if (Number.isFinite(recorded) && recorded > 0) return recorded;
+  return Number(((ev.capacity ?? {}) as Json).maxPhysicalCapacity ?? 0);
+}
+
+/** Growth allowed without review: 20% above the approved size, at least 5 places. */
+export function capacityAllowance(approved: number): number {
+  return Math.max(Math.floor(approved * 1.2), approved + 5);
+}
+
 function materialChanges(ev: Json, input: EventInput): string[] {
   const out: string[] = [];
+  if (["published", "booking-closed"].includes(String(ev.status)) && input.capacity.max > capacityAllowance(approvedCapacity(ev))) {
+    out.push("capacity beyond the approved size");
+  }
   const venue = (ev.venue ?? {}) as Json;
   if (ev.experienceId !== input.experienceId) out.push("experience");
   if (!tsEq(ev.startsAt, input.startsAt)) out.push("start time");
@@ -265,6 +289,8 @@ export async function saveEventCommand(uid: string, data: unknown) {
     await assertResponsibility(tx, orgId, eventId, input.primaryUid, input.staffUids);
 
     const endsAt = Timestamp.fromMillis(input.startsAt.toMillis() + input.durationMinutes * 60_000);
+    // On sale: keep the approved size on record so growth stays measured against it.
+    const approvedCapacityMax = current && ["published", "booking-closed"].includes(nextStatus) ? approvedCapacity(current) : null;
     // The experience's cancellation rules, copied onto the event (an old
     // one-word preset becomes its rules); bookings freeze them at reservation.
     const cancellation = resolveCancellation(x).rules;
@@ -292,6 +318,7 @@ export async function saveEventCommand(uid: string, data: unknown) {
       },
       priceMinor: input.priceMinor,
       currency: input.currency,
+      approvedCapacityMax,
       eligibility: { ageMin: x.ageMin, ageMax: x.ageMax ?? null, genderRule: x.genderRule },
       cancellationPolicy: cancellation.preset,
       cancellation,
@@ -546,7 +573,8 @@ async function cancelInTx(
   reason: string,
   rid: string
 ) {
-  if (!PRE_COMPLETED.includes(ev.status as string)) {
+  const offLifecycle = actor.by === "admin" && OFF_LIFECYCLE.includes(ev.status as string);
+  if (!PRE_COMPLETED.includes(ev.status as string) && !offLifecycle) {
     throw precondition(`This event is ${ev.status} and can't be cancelled.`, undefined, { status: ev.status });
   }
   const caseId = ev.governanceCaseId as string | null;

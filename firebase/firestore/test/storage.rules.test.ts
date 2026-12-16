@@ -149,6 +149,15 @@ describe("organizer media", () => {
     if (crossService) await assertFails(deleteObject(ref(user(editor), `orgMedia/${org}/a.png`)));
   });
 
+  test("ATTACK: an approved photo can't be swapped (no delete, no re-upload at the same path)", async () => {
+    const org = `org-swap-${s}`;
+    const editor = `ed-swap-${s}`;
+    await member(org, editor, ["experiences.edit"]);
+    await allowedViaMembership(uploadBytes(ref(user(editor), `orgMedia/${org}/cover.png`), bytes(100), { contentType: "image/png" }));
+    await assertFails(deleteObject(ref(user(editor), `orgMedia/${org}/cover.png`)));
+    await assertFails(uploadBytes(ref(user(editor), `orgMedia/${org}/cover.png`), bytes(120), { contentType: "image/png" }));
+  });
+
   test("enforce size and type limits", async () => {
     const org = `org-${s}`;
     const editor = `ed-${s}`;

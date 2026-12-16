@@ -159,14 +159,55 @@ export async function readMembership(orgId: string, uid: string, tx?: Transactio
   return snap.exists ? (snap.data() as Membership) : null;
 }
 
-/** Resolves the caller's membership and enforces [permission] or throws. */
+/**
+ * What a paused organizer's team can no longer do: put new listings, dates
+ * or sales out. Running what is already sold (scan, board, message, cancel
+ * with refunds) goes on. Commands that grow sales under another permission
+ * (more seats, reopening sales, staff invites) call assertOrganizerActive.
+ */
+export const PAUSED_REFUSES: ReadonlySet<Permission> = new Set<Permission>(["experiences.submit", "events.submit", "events.publish"]);
+
+export type OrganizerStatus = "active" | "paused" | "blocked" | string;
+
+export async function readOrganizerStatus(orgId: string, tx?: Transaction): Promise<OrganizerStatus> {
+  const ref = db().collection(COLLECTIONS.organizers).doc(orgId);
+  const snap = tx ? await tx.get(ref) : await ref.get();
+  return snap.exists ? String(snap.data()?.status ?? "active") : "active";
+}
+
+function organizerStatusError(status: OrganizerStatus): DomainError {
+  return status === "blocked"
+    ? new DomainError("PRECONDITION", "Chozo has blocked this organizer, so its team can't make changes.", {
+        nextStep: "Contact Chozo support.",
+        facts: { reason: "organizer-blocked" },
+      })
+    : new DomainError("PRECONDITION", "Chozo has paused this organizer: new listings, dates and sales wait until it's active again.", {
+        nextStep: "You can still run what's already booked. Contact Chozo support for details.",
+        facts: { reason: "organizer-paused" },
+      });
+}
+
+/** For commands that add sales outside PAUSED_REFUSES (more seats, reopening sales, invites). */
+export async function assertOrganizerActive(orgId: string, tx?: Transaction): Promise<void> {
+  const status = await readOrganizerStatus(orgId, tx);
+  if (status !== "active") throw organizerStatusError(status);
+}
+
+/**
+ * Resolves the caller's membership and enforces [permission] or throws. A
+ * blocked organizer's team is refused everything; a paused one is refused
+ * PAUSED_REFUSES.
+ */
 export async function requirePermission(
   uid: string,
   orgId: string,
   permission: Permission,
   opts: { eventId?: string; tx?: Transaction } = {}
 ): Promise<Membership> {
-  const m = await readMembership(orgId, uid, opts.tx);
+  const [m, status] = await Promise.all([readMembership(orgId, uid, opts.tx), readOrganizerStatus(orgId, opts.tx)]);
+  if (allows(m, permission, opts.eventId) && (status === "blocked" || (status === "paused" && PAUSED_REFUSES.has(permission)))) {
+    throw organizerStatusError(status);
+  }
   if (!allows(m, permission, opts.eventId)) {
     throw new DomainError("NOT_PERMITTED", "You don't have access to do this for this organizer.", {
       nextStep: "Ask the organizer owner to update your access.",

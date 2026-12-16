@@ -74,6 +74,14 @@ describe("updateMyProfile", () => {
     await updateMyProfile(parseUpdateProfile({ displayName: "Ravi K", birthDate: "2001-01-01", gender: "man" }), actor);
     await expectCode(updateMyProfile(parseUpdateProfile({ displayName: "Ravi K", birthDate: "1980-01-01", gender: "man" }), actor), "NOT_PERMITTED");
   });
+
+  test("ATTACK: gender is set once too (women-only listings read it)", async () => {
+    const actor = { ...applicant, uid: `${applicant.uid}-gen` };
+    await updateMyProfile(parseUpdateProfile({ displayName: "Ravi", birthDate: "2001-01-01", gender: "man" }), actor);
+    await updateMyProfile(parseUpdateProfile({ displayName: "Ravi K", birthDate: "2001-01-01", gender: "man" }), actor);
+    await expectCode(updateMyProfile(parseUpdateProfile({ displayName: "Ravi K", birthDate: "2001-01-01", gender: "woman" }), actor), "NOT_PERMITTED");
+    expect((await h.firestore().doc(`customerSafety/${actor.uid}`).get()).data()!.gender).toBe("man");
+  });
 });
 
 describe("organizer application → approval → code redemption", () => {
@@ -252,6 +260,26 @@ describe("organizer application → approval → code redemption", () => {
     expect((await f.collection("organizers").get()).size).toBe(0);
     expect((await f.collection("organizerActivations").get()).size).toBe(0);
     await expectCode(submitOrganizerApplication(application("apply-req-0003"), applicant), "PRECONDITION");
+  });
+
+  test("ATTACK: a rejected applicant can't come back under a new account with the same phone", async () => {
+    await submitOrganizerApplication(application("apply-req-0101"), applicant);
+    const caseId = organizerCaseId(applicant.uid);
+    await decideGovernanceCase({ requestId: "decide-req-0101", caseId, expectedVersion: 0, outcome: "rejected", note: "Identity documents did not match." }, admin);
+    const f = h.firestore();
+    const kept = await f.collection("rejectedApplicants").get();
+    expect(kept.size).toBe(1);
+    // Only a one-way hash: no phone, no uid.
+    expect(JSON.stringify(kept.docs[0]!.data()) + kept.docs[0]!.id).not.toContain("9876500001");
+    expect(kept.docs[0]!.data().expiresAt.toMillis() - Date.now()).toBeGreaterThan(360 * 24 * 3_600_000);
+    // The account is deleted (its application with it) and a new one signs up with the same phone.
+    await f.doc(`organizerApplications/${applicant.uid}`).delete();
+    const reborn = phoneActor("applicant-0002", applicant.phone);
+    await expectCode(submitOrganizerApplication(application("apply-req-0102"), reborn), "PRECONDITION");
+    // A different phone is unaffected; after the 12 months the same phone may apply again.
+    await submitOrganizerApplication(application("apply-req-0103"), stranger);
+    await kept.docs[0]!.ref.update({ expiresAt: past() });
+    await submitOrganizerApplication(application("apply-req-0104"), reborn);
   });
 
   test("a requestId reused for a different action is refused", async () => {

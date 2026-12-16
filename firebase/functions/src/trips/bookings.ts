@@ -32,10 +32,11 @@ import { claimAllows, providerPaymentRef, raiseRiskAlert, writeClaim } from "../
 import { requireProviderCapture } from "../commerce/payments";
 import {
   BALANCE_DUE_DAYS, DAY_MS, DIETS, MAX_TRAVELLERS_PER_BOOKING, TRAVELLER_GENDERS,
-  contentOf, daysUntil, depositPerPerson, quoteTrip, refundPercent, tripReference, withCharges, type TripQuote,
+  contentOf, daysUntil, depositPerPerson, quoteTrip, refundPercent, tripReference, withCharges, type RefundPreset, type TripQuote,
 } from "./model";
 import { chargesFor, computeCharges, type ChargeLine } from "../commerce/charges";
 import { T, departureRef, travellerRef, tripBookingRef, tripPaymentRef, tripRefundRef, tripRef, waitlistRef } from "./refs";
+import { readOrganizerStatus } from "../access/permissions";
 
 export type TripBookingStatus = "held" | "confirmed" | "expired" | "cancelled";
 
@@ -43,6 +44,8 @@ export interface TripPaymentLine { label: string; amount: number; at: Timestamp;
 
 export interface TripBookingDoc {
   id: string;
+  /** The refund policy this booking was sold under (a later edit of the trip doesn't change it). Absent on older bookings. */
+  refundPolicy?: RefundPreset;
   reference: string;
   customerUid: string;
   orgId: string;
@@ -299,6 +302,13 @@ export async function reserveTripSeatsCommand(uid: string, data: unknown) {
     if (!tSnap.exists || tSnap.data()!.status !== "live") throw notFound("This trip isn't available any more.");
     if (!dSnap.exists || dSnap.data()!.tripId !== tripId) throw notFound("That departure isn't available any more.");
     const trip = tSnap.data()!;
+    // Like events: only an active organizer sells (paused and blocked don't).
+    if ((await readOrganizerStatus(trip.orgId as string, tx)) !== "active") {
+      throw new DomainError("SESSION_NOT_BOOKABLE", "This organizer isn't taking bookings right now.", {
+        nextStep: "Choose a different trip.",
+        detail: { reason: "organizer-not-active" },
+      });
+    }
     const commissionBps = await approvedCommissionBps(tx, trip.orgId as string);
     if (commissionBps === null) {
       // No agreed commercial terms → no money may move (ADR-0005).
@@ -377,6 +387,7 @@ export async function reserveTripSeatsCommand(uid: string, data: unknown) {
       orgId: trip.orgId as string,
       tripId,
       departureId,
+      refundPolicy: c.refund,
       title: c.title.trim(),
       departureStart: dep.start as Timestamp,
       status: "held",
@@ -1026,7 +1037,8 @@ export async function cancelTripBookingInTx(
   let refund = 0;
   let refundIds: string[] = [];
   if (b.status === "confirmed" && b.paid > 0) {
-    const preset = tSnap.exists ? contentOf(tSnap.data()!).refund : "standard";
+    // The policy the customer bought under; older bookings fall back to the trip's.
+    const preset = b.refundPolicy ?? (tSnap.exists ? contentOf(tSnap.data()!).refund : "standard");
     const pct = refundPercent(preset, daysUntil(b.departureStart.toMillis(), nowMs));
     // Ticket money at the policy percent; of Chozo's charges only the refundable ones, at the same percent.
     const pays = paySnap.docs.map((x) => x.data() as TripPaymentDoc);
