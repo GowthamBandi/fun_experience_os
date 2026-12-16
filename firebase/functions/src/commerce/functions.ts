@@ -41,6 +41,8 @@ import {
 } from "./payoutAccounts";
 import { isStaleEvent, runJob } from "../platform/jobs";
 import { logError, logInfo } from "../platform/log";
+import { eventPrivateRef } from "../catalog/eventPrivate";
+import { EVENT_ACKS_REQUIRED, EVENT_ACK_IDS, assertAcknowledged, parseAcknowledgements } from "../bookings/acknowledgements";
 
 const REGION = "asia-south1";
 const RZP: SecretName[] = [SECRET_NAMES.razorpayKeyId, SECRET_NAMES.razorpayKeySecret];
@@ -57,6 +59,8 @@ export const reserveSeat = callable(
     const eventId = docId(d.eventId, "eventId");
     const spots = int(d.spots ?? 1, "spots", 1, MAX_SPOTS_PER_BOOKING);
     const alias = str(d.alias, "Display name", 2, 40);
+    const acknowledgements = parseAcknowledgements(d.acknowledgements, EVENT_ACK_IDS);
+    await assertAcknowledged(acknowledgements, EVENT_ACKS_REQUIRED);
     await consumeRateLimit({
       bucket: `reserve_${actor.uid}`,
       ...RATE_LIMITS.reserve,
@@ -71,6 +75,7 @@ export const reserveSeat = callable(
       actor: { uid: actor.uid, roleId: "customer" },
       customerUid: actor.uid,
       source: "customer-app",
+      acknowledgements,
     });
     return {
       bookingId: r.bookingId,
@@ -502,8 +507,11 @@ export const onEventCancelled = functions
       return;
     }
     try {
+      // Who cancelled is on the team-only record (older events: on the event itself).
+      const priv = (await eventPrivateRef(eventId).get()).data() as { cancelledBy?: string } | undefined;
+      const by = priv?.cancelledBy ?? after.cancelledBy;
       const out = await refundCancelledEvent(eventId, {
-        uid: typeof after.cancelledBy === "string" ? after.cancelledBy : "system",
+        uid: typeof by === "string" ? by : "system",
         role: "system",
       });
       logInfo({

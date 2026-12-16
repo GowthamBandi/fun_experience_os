@@ -115,7 +115,9 @@ describe("experiences", () => {
     const evId = await draftEvent(expId);
     expect(await codeOf(call(submitEvent, { agreementVersion: "ORG-EVENT-0.1", requestId: rid(), orgId: ORG, eventId: evId }, owner))).toBe("PRECONDITION");
     await call(submitEvent, { agreementVersion: "ORG-EVENT-1.1", requestId: rid(), orgId: ORG, eventId: evId }, owner);
-    expect((await db().doc(`events/${evId}`).get()).data()!.organizerAgreement.version).toBe("ORG-EVENT-1.1");
+    // The acceptance (who accepted) is team-only: on eventPrivate, not the public event.
+    expect((await db().doc(`eventPrivate/${evId}`).get()).data()!.organizerAgreement.version).toBe("ORG-EVENT-1.1");
+    expect((await db().doc(`events/${evId}`).get()).data()).not.toHaveProperty("organizerAgreement");
   });
 
   test("submitting needs the organizer's own photo (the cover); Chozo never supplies one", async () => {
@@ -224,7 +226,12 @@ describe("events", () => {
       capacity: { maxPhysicalCapacity: 20, blockedSlots: 2, compSlots: 0, minParticipants: 6, targetParticipants: 18 },
       occupancy: EMPTY_OCCUPANCY, priceMinor: 49_900, currency: "INR",
       eligibility: { ageMin: 16, ageMax: null, genderRule: "open" }, cancellationPolicy: "moderate",
-      responsibility: { primaryUid: U.owner, staffUids: [U.checkin] }, version: 1, createdBy: U.owner,
+      version: 1,
+    });
+    // ATTACK (privacy): who runs and staffs it, and who created it, are not on the public record.
+    for (const k of ["responsibility", "createdBy", "updatedBy", "governanceCaseId"]) expect(ev).not.toHaveProperty(k);
+    expect((await db().doc(`eventPrivate/${id}`).get()).data()).toMatchObject({
+      orgId: ORG, status: "draft", responsibility: { primaryUid: U.owner, staffUids: [U.checkin], primaryIsOwner: true }, createdBy: U.owner,
     });
     expect(ev).not.toHaveProperty("commissionBps");
     expect(ev.startsAt).toBeInstanceOf(Timestamp);
@@ -454,7 +461,7 @@ describe("events", () => {
     expect(await codeOf(set(U.revoked))).toBe("PRECONDITION");
     expect(await codeOf(set(U.manager, phoneCtx(U.viewer)))).toBe("NOT_PERMITTED");
     expect(await codeOf(set(U.manager, owner, [U.checkin, U.checkin]))).toBe("RESOLVED");
-    expect((await db().doc(`events/${id}`).get()).data()!.responsibility).toEqual({ primaryUid: U.manager, staffUids: [U.checkin] });
+    expect((await db().doc(`eventPrivate/${id}`).get()).data()!.responsibility).toEqual({ primaryUid: U.manager, staffUids: [U.checkin], primaryIsOwner: false });
   });
 
   test("setEventPhase moves forward only; completed requires the END to have passed; needs events.operate", async () => {
@@ -490,8 +497,9 @@ describe("events", () => {
     expect(await codeOf(cancel("Heavy rain forecast", phoneCtx(U.viewer)))).toBe("NOT_PERMITTED");
     const r = await cancel("Heavy rain forecast for Sunday");
     expect(r.status).toBe("cancelled");
-    const ev = (await db().doc(`events/${id}`).get()).data()!;
+    const ev = { ...(await db().doc(`events/${id}`).get()).data()!, ...(await db().doc(`eventPrivate/${id}`).get()).data()! };
     expect(ev).toMatchObject({ status: "cancelled", cancelledBy: U.owner, cancelReason: "Heavy rain forecast for Sunday", cancelledByRole: "organizer" });
+    for (const k of ["cancelledBy", "cancelReason", "cancelledByRole"]) expect((await db().doc(`events/${id}`).get()).data()).not.toHaveProperty(k);
     expect(ev.cancelledAt).toBeInstanceOf(Timestamp);
     expect(await codeOf(cancel("Heavy rain forecast again"))).toBe("PRECONDITION");
 
@@ -503,7 +511,7 @@ describe("events", () => {
     expect(await codeOf(adminCancel({ auth: { uid: "aud", token: { email_verified: true, roleId: "auditor", firebase: { sign_in_second_factor: "totp" } } } }))).toBe("NOT_PERMITTED");
     expect(await codeOf(adminCancel(adminCtx(), "short"))).toBe("INVALID_INPUT");
     expect((await adminCancel(adminCtx())).status).toBe("cancelled");
-    expect((await db().doc(`events/${id2}`).get()).data()).toMatchObject({ cancelledByRole: "admin", cancelledBy: "admin-0001" });
+    expect((await db().doc(`eventPrivate/${id2}`).get()).data()).toMatchObject({ cancelledByRole: "admin", cancelledBy: "admin-0001" });
   });
 
   test("an event left in an old paused/blocked status can be cancelled (with refunds) by Chozo, not the organizer", async () => {

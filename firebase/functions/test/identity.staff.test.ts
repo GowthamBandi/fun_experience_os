@@ -272,14 +272,17 @@ describe("revokeStaff", () => {
 
   test("refused while the member is the primary responsible person of a published event", async () => {
     const f = h.firestore();
-    await f.doc("events/event-ours-01").set({ orgId: ORG, status: "published", responsibility: { primaryUid: checker.uid } });
+    await f.doc("events/event-ours-01").set({ orgId: ORG, status: "published" });
+    await f.doc("eventPrivate/event-ours-01").set({ orgId: ORG, status: "published", responsibility: { primaryUid: checker.uid } });
     await expectCode(revokeStaff(parseRevokeStaff({ requestId: rid(), orgId: ORG, uid: checker.uid, reason: "Season ended" }), owner), "PRECONDITION");
     expect((await f.doc(`memberships/${ORG}__${checker.uid}`).get()).data()!.status).toBe("active");
     for (const status of ["booking-closed", "live"]) {
       await f.doc("events/event-ours-01").update({ status });
+      await f.doc("eventPrivate/event-ours-01").update({ status });
       await expectCode(revokeStaff(parseRevokeStaff({ requestId: rid(), orgId: ORG, uid: checker.uid, reason: "Season ended" }), owner), "PRECONDITION");
     }
     await f.doc("events/event-ours-01").update({ status: "completed" });
+    await f.doc("eventPrivate/event-ours-01").update({ status: "completed" });
     await expect(revokeStaff(parseRevokeStaff({ requestId: rid(), orgId: ORG, uid: checker.uid, reason: "Season ended" }), owner)).resolves.toMatchObject({ status: "revoked" });
   });
 

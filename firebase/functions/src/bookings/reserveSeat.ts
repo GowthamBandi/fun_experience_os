@@ -71,6 +71,8 @@ export interface ReserveSeatCommand {
   kind: SeatRequestKind;
   /** Seats claimed by this booking, 1..4. Defaults to 1. */
   spots?: number;
+  /** Requirement ids the customer ticked (bookings/acknowledgements.ts); recorded on the booking. */
+  acknowledgements?: string[];
   /** Resolved server-side from the verified auth token. Never client-supplied. */
   actor: { uid: string; roleId: string };
   /**
@@ -496,6 +498,7 @@ export async function reserveSeat(cmd: ReserveSeatCommand): Promise<ReserveSeatR
         currency: event.currency ?? "INR",
         holdExpiresAt,
         eligibility: eligibilitySnapshot,
+        ...(cmd.acknowledgements && cmd.acknowledgements.length > 0 ? { acknowledgements: { items: cmd.acknowledgements, at: now } } : {}),
         requestId: cmd.requestId,
         source: cmd.source,
         paymentId: null,

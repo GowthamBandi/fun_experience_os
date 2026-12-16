@@ -94,14 +94,13 @@ describe("customers", () => {
 });
 
 describe("organizer staff", () => {
-  test("attendees.view on event A reads A's bookings but not B's", async () => {
-    const db = phone("door-a");
-    await assertSucceeds(getDoc(doc(db, "bookings/bk-a")));
-    await assertFails(getDoc(doc(db, "bookings/bk-b")));
-    await assertSucceeds(getDocs(query(collection(db, "bookings"), where("orgId", "==", ORG), where("eventId", "==", EV_A))));
-    await assertFails(getDocs(query(collection(db, "bookings"), where("orgId", "==", ORG), where("eventId", "==", EV_B))));
-    await assertSucceeds(getDoc(doc(db, "tickets/tk-a")));
-    await assertFails(getDoc(doc(db, "tickets/tk-b")));
+  test("ATTACK (privacy): staff never read booking or ticket records directly (they carry the customer's account id)", async () => {
+    for (const who of ["door-a", "owner"]) {
+      const db = phone(who);
+      await assertFails(getDoc(doc(db, "bookings/bk-a")));
+      await assertFails(getDocs(query(collection(db, "bookings"), where("orgId", "==", ORG), where("eventId", "==", EV_A))));
+      await assertFails(getDoc(doc(db, "tickets/tk-a")));
+    }
   });
 
   test("scanning staff never see the QR secret or payments", async () => {

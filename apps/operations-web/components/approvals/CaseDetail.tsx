@@ -15,7 +15,7 @@ import { canReissueOrganizerCode, caseTargetFields, formatDateTime, rawFields, t
 import { cn, maskPhone } from "@/lib/format";
 import { kycDocumentUrl, type LiveGovernanceRecord } from "@/lib/governance-api";
 import { categoryEmoji } from "@/lib/overview";
-import { useLiveDocument } from "@/lib/use-governance";
+import { useLiveDocument, useLiveRecord } from "@/lib/use-governance";
 
 type Raw = Record<string, unknown>;
 
@@ -303,7 +303,7 @@ export function CaseDetail({
   const badge = caseBadge(raw.status);
   const risk = str(raw.risk);
   const target = caseTarget(raw);
-  const live = useLiveDocument(target.collection, target.id);
+  const live = useLiveRecord(target.collection, target.id);
   const decision = raw.decision && typeof raw.decision === "object" ? (raw.decision as Raw) : null;
   const previousDecision = raw.previousDecision && typeof raw.previousDecision === "object" ? (raw.previousDecision as Raw) : null;
   const isKyc = kind === "organizer-kyc";

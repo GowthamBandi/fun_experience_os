@@ -75,6 +75,26 @@ describe("updateMyProfile", () => {
     await expectCode(updateMyProfile(parseUpdateProfile({ displayName: "Ravi K", birthDate: "1980-01-01", gender: "man" }), actor), "NOT_PERMITTED");
   });
 
+  test("ATTACK: names that pass for Chozo are refused", () => {
+    for (const displayName of ["Chozo Support", "chozoteam", "PULSE", "Admin", "Official Ravi", "Team", "ravi_support"]) {
+      expect(() => parseUpdateProfile({ displayName, birthDate: "1995-01-01", gender: "man" })).toThrow();
+    }
+    for (const displayName of ["Steam Ravi", "Adminah", "Teamster"]) {
+      expect(parseUpdateProfile({ displayName, birthDate: "1995-01-01", gender: "man" }).displayName).toBe(displayName);
+    }
+  });
+
+  test("the Terms and Privacy Policy versions accepted are recorded, with history", async () => {
+    const actor = { ...applicant, uid: `${applicant.uid}-consent` };
+    const save = (v: string) => updateMyProfile(parseUpdateProfile({ displayName: "Ravi", birthDate: "2001-01-01", gender: "man", consent: { terms: v, privacy: v } }), actor);
+    await save("29 November 2026");
+    await save("29 November 2026");
+    await save("1 March 2027");
+    const user = (await h.firestore().doc(`users/${actor.uid}`).get()).data()!;
+    expect(user.consent).toMatchObject({ terms: "1 March 2027", privacy: "1 March 2027" });
+    expect(user.consentHistory.map((c: { terms: string }) => c.terms)).toEqual(["29 November 2026", "1 March 2027"]);
+  });
+
   test("ATTACK: gender is set once too (women-only listings read it)", async () => {
     const actor = { ...applicant, uid: `${applicant.uid}-gen` };
     await updateMyProfile(parseUpdateProfile({ displayName: "Ravi", birthDate: "2001-01-01", gender: "man" }), actor);

@@ -18,7 +18,7 @@ import { inrMinor } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { entityVersion, orgTimeline, toOrgEvent } from "@/lib/organizers";
 import { categoryEmoji, countFull } from "@/lib/overview";
-import { useLiveDocument } from "@/lib/use-governance";
+import { useLiveDocument, useLiveRecord } from "@/lib/use-governance";
 import { useMetric } from "@/lib/use-metric";
 import { useTabParam } from "@/lib/use-search-param";
 import { useBoundedQuery, useOneShot } from "@/lib/use-query";
@@ -68,7 +68,7 @@ function View({ eventId, onRetry }: { eventId: string; onRetry: () => void }) {
   const { consoleRole } = useAdminSession();
   const highlight = params.get("booking");
 
-  const ev = useLiveDocument("events", eventId);
+  const ev = useLiveRecord("events", eventId);
   const linked = useLiveDocument(highlight ? "bookings" : null, highlight);
   const scope = useMemo(() => ({ eventId }), [eventId]);
   const gross = useMetric("grossBookings", undefined, false, scope);

@@ -124,7 +124,7 @@ describe(`E2E journeys (run ${RUN})`, () => {
     const ev = await call(catalog.saveEvent, eventInput(orgId, experienceId, owner.uid, { priceMinor: PRICE_A, capacity: { max: 10, min: 2 } }), owner.ctx);
     const eventA = String(ev.eventId);
     S.eventA = eventA;
-    expect(await getDoc(`events/${eventA}`)).toMatchObject({ status: "draft", responsibility: { primaryUid: owner.uid } });
+    expect(await getDoc(`eventPrivate/${eventA}`)).toMatchObject({ status: "draft", responsibility: { primaryUid: owner.uid } });
     expect(await callCode(catalog.publishEvent, { requestId: rid("pe"), orgId, eventId: eventA }, owner.ctx)).toBe("PRECONDITION");
     const se = await call(catalog.submitEvent, { agreementVersion: "ORG-EVENT-1.1", requestId: rid("se"), orgId, eventId: eventA }, owner.ctx);
     expect(await callCode(catalog.publishEvent, { requestId: rid("pe"), orgId, eventId: eventA }, owner.ctx)).toBe("PRECONDITION");
@@ -382,7 +382,8 @@ describe(`E2E journeys (run ${RUN})`, () => {
     expect(await callCode(catalog.cancelEvent, { requestId: rid("ce"), orgId, eventId: eventB, reason: "short" }, owner.ctx)).toBe("INVALID_INPUT");
     const cx = await call(catalog.cancelEvent, { requestId: rid("ce"), orgId, eventId: eventB, reason: "Turf closed for monsoon repairs" }, owner.ctx);
     expect(cx).toMatchObject({ status: "cancelled" });
-    expect(await getDoc(`events/${eventB}`)).toMatchObject({ status: "cancelled", cancelReason: "Turf closed for monsoon repairs", statusBeforeCancel: "published" });
+    expect(await getDoc(`events/${eventB}`)).toMatchObject({ status: "cancelled", statusBeforeCancel: "published" });
+    expect(await getDoc(`eventPrivate/${eventB}`)).toMatchObject({ status: "cancelled", cancelReason: "Turf closed for monsoon repairs" });
 
     const first = await refundCancelledEvent(eventB, { uid: owner.uid, role: "system" });
     // Where the Functions emulator runs (CI), the deployed onEventCancelled

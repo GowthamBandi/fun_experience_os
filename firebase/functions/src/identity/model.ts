@@ -5,7 +5,7 @@
 
 import { docId, obj, oneOf, optStr, requestId, str, strList } from "../platform/callable";
 import { DomainError } from "../platform/errors";
-import { contactProblem } from "../platform/contactText";
+import { contactProblem, reservedNameProblem } from "../platform/contactText";
 import { normalizeCode, normalizeIndianPhone } from "../platform/security";
 import { ORG_WIDE, parsePermissions, parseScope, type EventScope, type Permission } from "../access/permissions";
 
@@ -17,6 +17,8 @@ export interface UpdateProfileCommand {
   bio: string | null;
   birthDate: string;
   gender: Gender;
+  /** Versions of the Terms and Privacy Policy the person accepted (the app sends the documents' date). */
+  consent?: { terms: string; privacy: string };
 }
 
 export function parseUpdateProfile(value: unknown): UpdateProfileCommand {
@@ -30,9 +32,14 @@ export function parseUpdateProfile(value: unknown): UpdateProfileCommand {
   // Same bounds as the publicProfiles rule so later client edits stay valid.
   const displayName = str(data.displayName, "Display name", 2, 30);
   const bio = optStr(data.bio, "Bio", 160);
-  const problem = contactProblem(displayName, "your name") ?? (bio ? contactProblem(bio, "your bio") : null);
+  const problem = contactProblem(displayName, "your name") ?? reservedNameProblem(displayName) ?? (bio ? contactProblem(bio, "your bio") : null);
   if (problem) throw new DomainError("INVALID_INPUT", problem);
-  return { displayName, bio, birthDate, gender: oneOf(data.gender, "gender", GENDERS) };
+  let consent: UpdateProfileCommand["consent"];
+  if (data.consent !== undefined && data.consent !== null) {
+    const c = obj(data.consent);
+    consent = { terms: str(c.terms, "Terms version", 1, 40), privacy: str(c.privacy, "Privacy Policy version", 1, 40) };
+  }
+  return { displayName, bio, birthDate, gender: oneOf(data.gender, "gender", GENDERS), ...(consent ? { consent } : {}) };
 }
 
 /** Whole years between [birthDate] and [today] (both UTC calendar dates). */

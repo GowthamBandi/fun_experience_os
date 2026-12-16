@@ -21,7 +21,7 @@ export function phoneActor(uid: string, phone: string): PhoneActor {
 const COLLECTIONS_TO_CLEAR = [
   "users", "publicProfiles", "customerSafety", "organizerApplications", "organizers", "publicOrganizers",
   "organizerActivations", "memberships", "staffInvites", "events", "experiences", "governanceCases",
-  "auditEvents", "commandReceipts", "rateLimits", "userNotifications", "rejectedApplicants",
+  "auditEvents", "commandReceipts", "rateLimits", "userNotifications", "rejectedApplicants", "eventPrivate",
 ];
 
 export interface Harness {

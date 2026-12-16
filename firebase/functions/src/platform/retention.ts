@@ -41,6 +41,8 @@ import { runJob, type JobSummary } from "./jobs";
 import { HOLD_SUBJECTS, isUnderLegalHold, setLegalHold as setLegalHoldSvc } from "./legalHolds";
 import { logError } from "./log";
 import { raiseRiskAlert } from "../commerce/shared";
+import { publicReviewId } from "../catalog/reviews";
+import { PRIVATE_EVENT_FIELDS, readPrivate, withPrivate, writeEvent } from "../catalog/eventPrivate";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -194,6 +196,13 @@ async function expireCodes(opts: {
     if (snap.size < opts.pageSize) return { expired, skipped, more: false };
   }
 }
+
+/**
+ * Deferred KYC deletions (server-only): `kycRetention/{uid}` = { deleteAfter,
+ * reason }. Written when a former host deletes their account
+ * (identity/accountScrub.ts); purged by the daily job once due.
+ */
+export const KYC_RETENTION = "kycRetention";
 
 /** Server-only job state (rules: the catch-all denies every client read/write). */
 export const JOB_STATE = "jobState";
@@ -406,7 +415,151 @@ export async function runRetention(opts: RetentionOptions = {}): Promise<JobSumm
       return { readDeleted: read.deleted, expiredDeleted: old.deleted, more: read.more || old.more };
     },
     kycDocuments: () => purgeRejectedKyc(now, deleter, max, page, opts.kycMaxScan ?? RETENTION.kycMaxScan),
+    kycFormerHosts: () => purgeFormerHostKyc(now, deleter, max, page),
+    privacyBackfill: () => privacyBackfill(max, page),
   });
+}
+
+/**
+ * KYC files of former hosts who deleted their account, once
+ * `kycRetention/{uid}.deleteAfter` has passed (identity/accountScrub.ts).
+ * The legal hold is checked before and during the deletion, as for rejected
+ * applications; a held one stays and is retried on later runs.
+ */
+async function purgeFormerHostKyc(now: Date, deleter: StorageDeleter, max: number, pageSize: number) {
+  const counts = { purged: 0, files: 0, held: 0, stoppedByHold: 0, failed: 0 };
+  const failures: string[] = [];
+  const snap = await db()
+    .collection(KYC_RETENTION)
+    .where("deleteAfter", "<", Timestamp.fromDate(now))
+    .orderBy("deleteAfter")
+    .limit(Math.min(max, pageSize * 4))
+    .get();
+  for (const d of snap.docs) {
+    if (counts.purged >= max) break;
+    const uid = d.id;
+    if (await isUnderLegalHold("user", uid)) {
+      counts.held++;
+      continue;
+    }
+    try {
+      const n = await deleter(`kyc/${uid}/`, async () => {
+        if (await isUnderLegalHold("user", uid)) throw new LegalHoldAppearedError(0);
+      });
+      const batch = db().batch();
+      batch.delete(d.ref);
+      batch.delete(db().collection("kycDocuments").doc(uid));
+      writeAudit(batch, {
+        action: "retention.kyc-purged",
+        actorUid: "system",
+        actorRole: "system",
+        resourceType: "kycRetention",
+        resourceId: uid,
+        after: { filesDeleted: n, reason: d.data().reason ?? "former-host" },
+        reason: "KYC documents of a former host deleted after the retention period that followed their account deletion.",
+        source: "scheduler",
+      });
+      await batch.commit();
+      counts.purged++;
+      counts.files += n;
+    } catch (e) {
+      if (e instanceof LegalHoldAppearedError) {
+        counts.stoppedByHold++;
+        continue;
+      }
+      counts.failed++;
+      failures.push(uid);
+    }
+  }
+  if (failures.length > 0) logError({ event: "retention.kyc-former-host-failed", job: "dataRetention", count: failures.length });
+  return { ...counts, more: snap.size >= Math.min(max, pageSize * 4) };
+}
+
+/**
+ * One-time privacy clean-up of records written before this change, resumable
+ * across runs (`jobState/privacyBackfill_v1`), then a no-op:
+ *  - public review copies still stored under the review id (which contains
+ *    the author's account id) move to the hashed id;
+ *  - support replies that still carry the replying operator's uid lose it;
+ *  - events written before catalog/eventPrivate.ts move their team-only
+ *    fields (responsibility, who created/edited/published/cancelled, the
+ *    cancel reason, case id, agreement acceptance) to eventPrivate/{id}.
+ */
+export const PRIVACY_BACKFILL_DOC = "privacyBackfill_v1";
+
+async function privacyBackfill(max: number, pageSize: number) {
+  const stateRef = db().collection(JOB_STATE).doc(PRIVACY_BACKFILL_DOC);
+  const state = ((await stateRef.get()).data() ?? {}) as {
+    eventsAfter?: string; reviewsAfter?: string; supportAfter?: string; eventsDone?: boolean; reviewsDone?: boolean; supportDone?: boolean;
+  };
+  const out = { eventsMoved: 0, reviewsMoved: 0, supportCleaned: 0, scanned: 0, done: false };
+  if (state.eventsDone && state.reviewsDone && state.supportDone) return { ...out, done: true };
+
+  const walk = async (
+    collection: string,
+    after: string | undefined,
+    visit: (d: FirebaseFirestore.QueryDocumentSnapshot) => Promise<void>
+  ): Promise<{ after: string | undefined; done: boolean }> => {
+    let cursor = after;
+    for (;;) {
+      if (out.scanned >= max) return { after: cursor, done: false };
+      const want = Math.min(pageSize, max - out.scanned);
+      let q = db().collection(collection).orderBy(FieldPath.documentId()).limit(want);
+      if (cursor) q = q.startAfter(cursor);
+      const snap = await q.get();
+      for (const d of snap.docs) {
+        out.scanned++;
+        await visit(d);
+        cursor = d.id;
+      }
+      if (snap.size < want) return { after: cursor, done: true };
+    }
+  };
+
+  if (!state.eventsDone) {
+    const r = await walk(COLLECTIONS.events, state.eventsAfter, async (d) => {
+      const data = d.data();
+      const hasPrivate = PRIVATE_EVENT_FIELDS.some((k) => data[k] !== undefined);
+      if (!hasPrivate) return;
+      await db().runTransaction(async (tx) => {
+        const [cur, priv] = await Promise.all([tx.get(d.ref), readPrivate(tx, d.id)]);
+        if (!cur.exists) return;
+        writeEvent(tx, d.id, String(cur.data()!.orgId ?? ""), {}, { current: withPrivate(cur.data()!, priv) });
+      });
+      out.eventsMoved++;
+    });
+    state.eventsAfter = r.after;
+    state.eventsDone = r.done;
+  }
+  if (state.eventsDone && !state.reviewsDone) {
+    const r = await walk(COLLECTIONS.reviews, state.reviewsAfter, async (d) => {
+      const legacy = db().collection("publicReviews").doc(d.id);
+      const legacySnap = await legacy.get();
+      if (!legacySnap.exists) return;
+      const hashed = db().collection("publicReviews").doc(publicReviewId(d.id));
+      await db().runTransaction(async (tx) => {
+        const [l, h] = await Promise.all([tx.get(legacy), tx.get(hashed)]);
+        if (!l.exists) return;
+        if (!h.exists) tx.set(hashed, l.data()!);
+        tx.delete(legacy);
+      });
+      out.reviewsMoved++;
+    });
+    state.reviewsAfter = r.after;
+    state.reviewsDone = r.done;
+  }
+  if (state.reviewsDone && !state.supportDone) {
+    const r = await walk("supportRequests", state.supportAfter, async (d) => {
+      const messages = (d.data().messages ?? []) as Array<Record<string, unknown>>;
+      if (!messages.some((m) => m && "by" in m)) return;
+      await d.ref.update({ messages: messages.map(({ by: _by, ...m }) => m) });
+      out.supportCleaned++;
+    });
+    state.supportAfter = r.after;
+    state.supportDone = r.done;
+  }
+  await stateRef.set({ ...state, updatedAt: serverNow() }, { merge: true });
+  return { ...out, done: !!(state.eventsDone && state.reviewsDone && state.supportDone) };
 }
 
 /* --------------------------------------------------------------- functions */

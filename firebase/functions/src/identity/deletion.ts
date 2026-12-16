@@ -6,6 +6,7 @@ import { isUnderLegalHold } from "../platform/legalHolds";
 import { consumeLimit } from "../platform/rateLimit";
 import { T } from "../trips/refs";
 import type { PhoneActor } from "./common";
+import { planAccountScrub, scrubAccountFiles } from "./accountScrub";
 
 /**
  * Self-service account deletion (App Store 5.1.1(v), Play User Data policy).
@@ -15,7 +16,11 @@ import type { PhoneActor } from "./common";
  * a legal hold. Otherwise it deletes the identity documents (users,
  * publicProfiles, customerSafety, an open organizer application), the inbox,
  * and the Firebase Auth user, so the phone number can sign up afresh. Reviews
- * stay published but lose their author link.
+ * stay published but lose their author link (public copies included). It also
+ * clears what identity/accountScrub.ts lists: avatar and KYC files (a former
+ * host's KYC is kept 5 years first), staff invites to the phone, support
+ * threads (safety reports are kept, unlinked), waitlists, an open organizer
+ * review case, and traveller and emergency details on past trip bookings.
  *
  * KEPT, as the privacy policy says: bookings, tickets, payments, refunds,
  * ledger entries and audit events. They are financial or safety
@@ -80,13 +85,21 @@ export async function deleteMyAccount(actor: PhoneActor) {
 
   // Reviews stay published but are no longer linked to the person.
   const unlink = reviews.docs.map((d) => d.ref);
-  const writes = [...refs.map((ref) => ({ ref, unlink: false })), ...unlink.map((ref) => ({ ref, unlink: true }))];
+  const scrub = await planAccountScrub(actor.uid, actor.phone, reviews.docs.map((d) => d.id), nowMs);
+  type Op = { ref: FirebaseFirestore.DocumentReference; op: "delete" | "unlink" | "update" | "set"; data?: Record<string, unknown> };
+  const writes: Op[] = [
+    ...refs.map((ref) => ({ ref, op: "delete" as const })),
+    ...unlink.map((ref) => ({ ref, op: "unlink" as const })),
+    ...scrub.writes.map((w) => ({ ref: w.ref, op: w.op, data: "data" in w ? w.data : undefined })),
+  ];
 
   // Batches of 400 writes; the audit event rides on the last one.
   for (let i = 0; i < writes.length; i += 400) {
     const batch = firestore.batch();
     for (const w of writes.slice(i, i + 400)) {
-      if (w.unlink) batch.update(w.ref, { authorUid: null, authorName: "Chozo member" });
+      if (w.op === "unlink") batch.update(w.ref, { authorUid: null, authorName: "Chozo member" });
+      else if (w.op === "update") batch.update(w.ref, w.data!);
+      else if (w.op === "set") batch.set(w.ref, w.data!);
       else batch.delete(w.ref);
     }
     if (i + 400 >= writes.length) {
@@ -96,12 +109,15 @@ export async function deleteMyAccount(actor: PhoneActor) {
         actorRole: "customer",
         resourceType: "user",
         resourceId: actor.uid,
-        after: { inboxDeleted: inbox.size, reviewsUnlinked: unlink.length },
+        after: { inboxDeleted: inbox.size, reviewsUnlinked: unlink.length, ...scrub.summary, kyc: scrub.formerHost ? "kept-for-former-host" : "deleted-with-account" },
         source: "pulse-app",
       });
     }
     await batch.commit();
   }
+
+  // Files last: the records pointing at them are already gone or marked.
+  await scrubAccountFiles(actor.uid, scrub.formerHost, scrub.summary);
 
   try {
     // app(): a fresh instance may not have initialised Firebase yet (live staging: app/no-app).

@@ -55,6 +55,20 @@ test("any signed-in user reads published events and approved experiences", async
   await assertSucceeds(getDocs(query(collection(db, "experiences"), where("status", "==", "approved"))));
 });
 
+test("ATTACK (privacy): events can't be read signed out; the team-only half is the team's and Chozo's", async () => {
+  await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "events/event-pub")));
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), "eventPrivate/event-pub"), { orgId: ORG, status: "published", responsibility: { primaryUid: "owner", staffUids: [] }, cancelReason: null });
+  });
+  await assertFails(getDoc(doc(as("customer"), "eventPrivate/event-pub")));
+  await assertFails(getDocs(collection(as("customer"), "eventPrivate")));
+  await assertSucceeds(getDoc(doc(as("owner"), "eventPrivate/event-pub")));
+  await assertSucceeds(getDoc(doc(as("allviewer"), "eventPrivate/event-pub")));
+  await assertFails(getDoc(doc(as("scanonly"), "eventPrivate/event-pub")));
+  await assertSucceeds(getDoc(doc(admin(), "eventPrivate/event-pub")));
+  await assertFails(setDoc(doc(as("owner"), "eventPrivate/event-pub"), { orgId: ORG }));
+});
+
 test("customers cannot read drafts or list unfiltered", async () => {
   const db = as("customer");
   await assertFails(getDoc(doc(db, "events/event-A")));

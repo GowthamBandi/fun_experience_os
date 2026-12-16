@@ -43,7 +43,8 @@ describe("representative multi-field queries run and return the seeded rows", ()
     b.set(db().doc(`ledgerEntries/le-ix-${T}`), { orgId, account: "organizer_payable", settlementId: null, amountMinor: 1 });
     b.set(db().doc(`bookings/bkg-ix-${T}-1`), { eventId, customerUid: uid, status: "held", holdExpiresAt: at(H), createdAt: at(-2 * H) });
     b.set(db().doc(`bookings/bkg-ix-${T}-2`), { eventId, customerUid: uid, status: "confirmed", holdExpiresAt: null, createdAt: at(-H) });
-    b.set(db().doc(`events/${eventId}`), { orgId, status: "published", startsAt: at(30 * H), responsibility: { primaryUid: uid } });
+    b.set(db().doc(`events/${eventId}`), { orgId, status: "published", startsAt: at(30 * H) });
+    b.set(db().doc(`eventPrivate/${eventId}`), { orgId, status: "published", responsibility: { primaryUid: uid } });
     b.set(db().doc(`commercialAgreements/ca-ix-${T}`), { orgId, status: "approved" });
     b.set(db().doc(`staffInvites/inv-ix-${T}`), { orgId, phone: `+9190000${T.slice(0, 5)}`, status: "pending" });
     b.set(db().doc(`userNotifications/n-ix-${T}-1`), { recipientUid: uid, createdAt: at(-H) });
@@ -71,7 +72,7 @@ describe("representative multi-field queries run and return the seeded rows", ()
     expect(await ids(db().collection("bookings").where("eventId", "==", eventId).where("status", "in", ["held", "confirmed"]))).toHaveLength(2);
     // identity/staff.ts — nested field + in
     expect(
-      await ids(db().collection("events").where("orgId", "==", orgId).where("responsibility.primaryUid", "==", uid).where("status", "in", ["published", "live"]).limit(1))
+      await ids(db().collection("eventPrivate").where("orgId", "==", orgId).where("responsibility.primaryUid", "==", uid).where("status", "in", ["published", "live"]).limit(1))
     ).toEqual([eventId]);
     expect(await ids(db().collection("commercialAgreements").where("orgId", "==", orgId).where("status", "==", "approved"))).toEqual([`ca-ix-${T}`]);
     expect(await ids(db().collection("staffInvites").where("orgId", "==", orgId).where("status", "==", "pending"))).toEqual([`inv-ix-${T}`]);

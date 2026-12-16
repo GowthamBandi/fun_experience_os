@@ -39,6 +39,7 @@ import {
   type RevokeStaffCommand,
   type UpdateStaffCommand,
 } from "./model";
+import { EVENT_PRIVATE } from "../catalog/eventPrivate";
 
 /** Events that make someone the accountable person on the ground. */
 export const RESPONSIBLE_EVENT_STATUSES = ["published", "booking-closed", "live"] as const;
@@ -424,7 +425,8 @@ export async function revokeStaff(command: RevokeStaffCommand, actor: PhoneActor
     const iSnap = iRef ? await tx.get(iRef) : null;
     const responsible = command.uid
       ? await tx.get(
-          col(COLLECTIONS.events)
+          // Who is responsible lives in the team-only half of each event.
+          col(EVENT_PRIVATE)
             .where("orgId", "==", command.orgId)
             .where("responsibility.primaryUid", "==", command.uid)
             .where("status", "in", [...RESPONSIBLE_EVENT_STATUSES])

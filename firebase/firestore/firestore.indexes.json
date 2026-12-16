@@ -191,6 +191,24 @@
       ]
     },
     {
+      "collectionGroup": "eventPrivate",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "orgId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "responsibility.primaryUid",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "staffInvites",
       "queryScope": "COLLECTION",
       "fields": [

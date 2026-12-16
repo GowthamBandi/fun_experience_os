@@ -37,6 +37,7 @@ import {
 import { chargesFor, computeCharges, type ChargeLine } from "../commerce/charges";
 import { T, departureRef, travellerRef, tripBookingRef, tripPaymentRef, tripRefundRef, tripRef, waitlistRef } from "./refs";
 import { readOrganizerStatus } from "../access/permissions";
+import { TRIP_ACKS_REQUIRED, TRIP_ACK_IDS, assertAcknowledged, parseAcknowledgements } from "../bookings/acknowledgements";
 
 export type TripBookingStatus = "held" | "confirmed" | "expired" | "cancelled";
 
@@ -288,6 +289,8 @@ export async function reserveTripSeatsCommand(uid: string, data: unknown) {
   const people = parsePeople(d.people, travellers);
   const emergencyName = typeof d.emergencyName === "string" ? assertWellFormed(d.emergencyName, "Emergency contact").trim() : "";
   const emergencyPhone = typeof d.emergencyPhone === "string" ? d.emergencyPhone.trim() : "";
+  const acknowledgements = parseAcknowledgements(d.acknowledgements, TRIP_ACK_IDS);
+  await assertAcknowledged(acknowledgements, TRIP_ACKS_REQUIRED);
   if (emergencyName.length < 2 || emergencyName.length > 60) throw new DomainError("INVALID_INPUT", "Add an emergency contact name.");
   if (emergencyPhone.replace(/\D/g, "").length < 10 || emergencyPhone.length > 20 || !/^[0-9+()\s-]+$/.test(emergencyPhone)) {
     throw new DomainError("INVALID_INPUT", "Add a 10-digit emergency contact number.");
@@ -409,6 +412,7 @@ export async function reserveTripSeatsCommand(uid: string, data: unknown) {
       people,
       emergencyName,
       emergencyPhone,
+      ...(acknowledgements.length > 0 ? { acknowledgements: { items: acknowledgements, at: now } } : {}),
       alias,
       checked: [],
       createdAt: now,

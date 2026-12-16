@@ -109,7 +109,7 @@ export async function assertResponsibility(
   eventId: string,
   primaryUid: string,
   staffUids: string[]
-): Promise<void> {
+): Promise<{ primaryIsOwner: boolean }> {
   const primary = await readMembership(orgId, primaryUid, tx);
   if (!allows(primary, "events.operate", eventId)) {
     throw precondition(
@@ -126,6 +126,7 @@ export async function assertResponsibility(
       });
     }
   });
+  return { primaryIsOwner: primary!.role === "owner" };
 }
 
 export function uidList(value: unknown, name: string, max: number): string[] {

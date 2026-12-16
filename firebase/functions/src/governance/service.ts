@@ -13,6 +13,7 @@ import type {
 } from "./model";
 import { newOrganizerCode, publicOrganizerDoc, slugify } from "./organizerOnboarding";
 import { recordRejectedApplicant } from "../identity/rejectedApplicants";
+import { writeEvent } from "../catalog/eventPrivate";
 
 const ENTITY_COLLECTION = {
   organizer: COLLECTIONS.organizers,
@@ -225,7 +226,10 @@ export async function decideGovernanceCase(command: GovernanceDecisionCommand, a
         link: { type: "application", id: applicantUid },
       });
     } else if (targetId && targetRef && targetSnap?.exists) {
-      transaction.update(targetRef, { status: targetStatus(target, command.outcome), version: FieldValue.increment(1), updatedAt: now, updatedBy: actor.uid });
+      const change = { status: targetStatus(target, command.outcome), version: FieldValue.increment(1), updatedAt: now, updatedBy: actor.uid };
+      // Events keep who changed them off the public record (catalog/eventPrivate.ts).
+      if (kind === "event-approval") writeEvent(transaction, targetId, String(targetSnap.data()!.orgId ?? ""), change, { current: targetSnap.data()! });
+      else transaction.update(targetRef, change);
       if (kind === "experience-approval" || kind === "event-approval") {
         const t = targetSnap.data()!;
         const recipient = [t.submittedBy, t.createdBy].find((v) => typeof v === "string" && v.length > 0) as string | undefined;

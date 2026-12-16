@@ -64,3 +64,18 @@ export function useLiveDocument(collectionName: string | null, id: string | null
   const current = key !== null && state.key === key;
   return { data: current ? state.data : null, loading: key !== null && !current, error: current ? state.error : null };
 }
+
+/**
+ * A live document; for an event, merged with its team-only half
+ * (`eventPrivate/{id}`: responsibility, who created / published / cancelled
+ * it, the cancel reason, the case id, the agreement acceptance). Older events
+ * still carry those fields on the event itself.
+ */
+export function useLiveRecord(collectionName: string | null, id: string | null) {
+  const main = useLiveDocument(collectionName, id);
+  const priv = useLiveDocument(collectionName === "events" ? "eventPrivate" : null, collectionName === "events" ? id : null);
+  if (collectionName !== "events" || !main.data) return main;
+  // The event stays the source of truth (eventPrivate keeps a copy of status/orgId for queries).
+  const { status: _status, orgId: _orgId, ...teamOnly } = priv.data ?? {};
+  return { ...main, data: { ...main.data, ...teamOnly } };
+}

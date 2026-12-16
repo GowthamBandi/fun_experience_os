@@ -85,14 +85,25 @@ service cloud.firestore {
         && !t.matches('.*[a-z0-9._-]@[a-z].*');
     }
 
+    // Names that pass for Chozo itself (mirrors functions/src/platform/contactText.ts reservedNameProblem).
+    function notReservedName(s) {
+      let t = s.lower();
+      return !t.matches('.*(chozo|pulse).*')
+        && !t.matches('(.*[^a-z])?(support|official|admin|moderator|helpdesk|team|staff)([^a-z].*)?');
+    }
+
+    // One profile at a time, by id (a name next to a review or a team
+    // member); nobody but Chozo lists them all.
     match /publicProfiles/{userId} {
-      allow read: if user() || isAdmin();
+      allow get: if user() || isAdmin();
+      allow list: if isAdmin();
       allow create, update: if user() && uid() == userId
         && request.resource.data.keys().hasOnly(['displayName', 'bio', 'avatarSeed', 'updatedAt'])
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() >= 2
         && request.resource.data.displayName.size() <= 30
         && noContact(request.resource.data.displayName)
+        && notReservedName(request.resource.data.displayName)
         && (!('bio' in request.resource.data) || (request.resource.data.bio is string && request.resource.data.bio.size() <= 160 && noContact(request.resource.data.bio)))
         && (!('avatarSeed' in request.resource.data) || (request.resource.data.avatarSeed is string && request.resource.data.avatarSeed.size() <= 64))
         && request.resource.data.updatedAt == request.time;
@@ -265,8 +276,10 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Legal name, contact email, owner id: the owner and Chozo only. The team
+    // sees the organizer through publicOrganizers and its own membership.
     match /organizers/{orgId} {
-      allow read: if isAdmin() || activeMember(orgId);
+      allow read: if isAdmin() || (activeMember(orgId) && membership(orgId).role == 'owner');
       allow write: if false;
     }
 
@@ -292,10 +305,17 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Listed events: signed-in people only (the share page renders on the
+    // server). Who runs, edited or cancelled it lives in eventPrivate.
     match /events/{eventId} {
       allow read: if isAdmin()
-        || resource.data.status in ['published', 'booking-closed', 'live', 'completed', 'cancelled']
+        || (user() && resource.data.status in ['published', 'booking-closed', 'live', 'completed', 'cancelled'])
         || can(resource.data.orgId, 'events.view', eventId);
+      allow write: if false;
+    }
+
+    match /eventPrivate/{eventId} {
+      allow read: if isAdmin() || can(resource.data.orgId, 'events.view', eventId);
       allow write: if false;
     }
 
@@ -305,17 +325,17 @@ service cloud.firestore {
     }
 
     // --------------------------------------------------------- bookings & money
+    // The customer's own records. Teams see attendees through
+    // listEventAttendees / scanTicket (aliases only, never the account id).
     match /bookings/{bookingId} {
       allow read: if isAdmin()
-        || (user() && resource.data.customerUid == uid())
-        || can(resource.data.orgId, 'attendees.view', resource.data.eventId);
+        || (user() && resource.data.customerUid == uid());
       allow write: if false;
     }
 
     match /tickets/{ticketId} {
       allow read: if isAdmin()
-        || (user() && resource.data.customerUid == uid())
-        || can(resource.data.orgId, 'tickets.scan', resource.data.eventId);
+        || (user() && resource.data.customerUid == uid());
       allow write: if false;
     }
 

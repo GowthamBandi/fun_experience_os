@@ -121,18 +121,21 @@ describe("staff.manage", () => {
   });
 });
 
-test("revocation removes read access on org events and bookings immediately", async () => {
+test("ATTACK (privacy): staff read neither customers' bookings nor the organizer's legal record; the owner does", async () => {
+  await assertFails(getDoc(doc(phoneUser(u.staff), `bookings/bk-${ORG}`)));
+  await assertFails(getDoc(doc(phoneUser(u.staff), `organizers/${ORG}`)));
+  await assertFails(getDoc(doc(phoneUser(u.mgr), `organizers/${ORG}`)));
+  await assertSucceeds(getDoc(doc(phoneUser(u.owner), `organizers/${ORG}`)));
+});
+
+test("revocation removes read access on org events immediately", async () => {
   const db = phoneUser(u.staff);
   await assertSucceeds(getDoc(doc(db, `events/draft-${ORG}`)));
-  await assertSucceeds(getDoc(doc(db, `bookings/bk-${ORG}`)));
-  await assertSucceeds(getDoc(doc(db, `organizers/${ORG}`)));
   await env.withSecurityRulesDisabled(async (ctx) =>
     updateDoc(doc(ctx.firestore(), `memberships/${ORG}__${u.staff}`), { status: "revoked" })
   );
   // Same signed-in session, no token refresh.
   await assertFails(getDoc(doc(db, `events/draft-${ORG}`)));
-  await assertFails(getDoc(doc(db, `bookings/bk-${ORG}`)));
-  await assertFails(getDoc(doc(db, `organizers/${ORG}`)));
 });
 
 describe("publicProfiles", () => {
@@ -160,6 +163,15 @@ describe("publicProfiles", () => {
     await assertFails(write(u.cust, { displayName: "Asha", bio: "WhatsApp 9876543210" }));
     await assertSucceeds(write(u.cust, { displayName: "Dr. Asha K", bio: "St. Mary's, 2 kids, 10.30 am runs" }));
     await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), `publicProfiles/${u.cust}`)));
+  });
+
+  test("ATTACK (privacy): profiles open one at a time, never as a list; names can't pass for Chozo", async () => {
+    await assertSucceeds(write(u.cust, { displayName: "Asha" }));
+    await assertFails(getDocs(collection(phoneUser(u.other), "publicProfiles")));
+    for (const displayName of ["Chozo Support", "chozoteam", "Pulse", "Admin", "Official Ravi", "ravi_support"]) {
+      await assertFails(write(u.cust, { displayName }));
+    }
+    await assertSucceeds(write(u.cust, { displayName: "Steam Ravi" }));
   });
 });
 

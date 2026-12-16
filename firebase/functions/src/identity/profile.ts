@@ -53,6 +53,14 @@ export async function updateMyProfile(command: UpdateProfileCommand, actor: Phon
         phone: actor.phone,
         updatedAt: now,
         ...(userSnap.exists && userSnap.data()?.createdAt ? {} : { createdAt: now }),
+        // Which Terms / Privacy Policy versions were accepted, and
+        // when; each new version accepted is added to the history.
+        ...(command.consent && (userSnap.data()?.consent?.terms !== command.consent.terms || userSnap.data()?.consent?.privacy !== command.consent.privacy)
+          ? {
+              consent: { ...command.consent, acceptedAt: now },
+              consentHistory: FieldValue.arrayUnion({ ...command.consent, acceptedAt: now }),
+            }
+          : {}),
       },
       { merge: true }
     );

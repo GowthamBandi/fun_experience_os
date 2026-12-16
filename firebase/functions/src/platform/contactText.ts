@@ -17,6 +17,14 @@ const HANDLE = /[a-z0-9._-]+@[a-z][a-z0-9.-]{1,}/i;
  * [allowPhone]: a trip captain's number is a safety need on travel day, so
  * trip updates may carry one; links and payment IDs still can't.
  */
+const RESERVED_ANYWHERE = /chozo|pulse/i;
+const RESERVED_WORD = /(?:^|[^a-z])(?:support|official|admin|moderator|helpdesk|team|staff)(?:$|[^a-z])/i;
+
+/** A display name that could pass for Chozo itself (mirrored in firestore.rules notReservedName). */
+export function reservedNameProblem(name: string): string | null {
+  return RESERVED_ANYWHERE.test(name) || RESERVED_WORD.test(name) ? "Choose a name that doesn't look like it's from Chozo." : null;
+}
+
 export function contactProblem(text: string, what: string, opts: { allowPhone?: boolean } = {}): string | null {
   if (!opts.allowPhone && PHONE.test(text.replace(DATE, " "))) return `Keep phone numbers out of ${what}. People reach each other through Chozo.`;
   if (LINK.test(text)) return `Links can't go in ${what}.`;

@@ -31,6 +31,13 @@ Organizer status now matters everywhere: **paused** = runs existing bookings, se
 Deploy (when approved): all functions (permissions changed), `storage.rules`, plus the new scheduled `rewrapPayoutSecrets`; `submitOrganizerApplication` now binds `CODE_PEPPER`.
 App follow-ups: the privacy policy needs a line on keeping a one-way hash of a rejected applicant's phone for 12 months; consider asking for a recent sign-in before changing the payout account.
 
+## Privacy and personal data (16 Dec 2026, branch `claude/privacy-data`, stacked on `claude/marketplace-trust`)
+
+Events need sign-in, and who runs, created or cancelled an event (and why) moved to the team-only `eventPrivate` record. Staff no longer read bookings or tickets directly, and only the owner reads the organizer's legal record. Profiles can't be listed; names that pass for Chozo are refused. Bookings record what the customer ticked (required once the minimum build is raised to 2); the accepted Terms and Privacy Policy versions are stored. Account deletion clears much more (KYC of former hosts kept 5 years, then purged); if Storage is unavailable the account is still deleted and its identity files are queued for a retry by the retention job. A one-time clean-up moves older records. Details: `docs/API_CONTRACT.md` → "Privacy and personal data".
+
+Deploy (when approved): `firestore.rules`, `firestore.indexes.json` (new `eventPrivate` index; build it before the functions), all functions, the console, and the app build that reads `eventPrivate` and sends the ticks, together: the current app reads the responsible person from the event and would lose it. Then raise `minBuild` to 2 only once that build (`+2`) is out.
+App / legal follow-ups: the privacy policy needs lines on keeping former hosts' identity documents 5 years after they stop hosting, and a one-way hash of a rejected applicant's phone for 12 months.
+
 ## Where work stopped (27 Nov 2026)
 
 Read the app repo's `HANDOFF.md` section "Where work stopped" (the open task list and the

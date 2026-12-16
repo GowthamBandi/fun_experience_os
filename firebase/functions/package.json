@@ -30,6 +30,9 @@
       "<rootDir>/test"
     ],
     "testTimeout": 120000,
+    "setupFilesAfterEnv": [
+      "<rootDir>/test/setup-acknowledgements.ts"
+    ],
     "transform": {
       "^.+[.]tsx?$": [
         "ts-jest",

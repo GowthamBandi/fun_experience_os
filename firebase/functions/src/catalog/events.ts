@@ -45,6 +45,7 @@ import {
   assertResponsibility, eventRef, experienceRef, iso, istLabel, notFoundHere, num, organizerName, organizerRef,
   parseInstant, runCommand, uidList, type Json,
 } from "./common";
+import { readPrivate, withPrivate, writeEvent } from "./eventPrivate";
 
 export const EVENT_POLICY_VERSION = "EVENT-1.0";
 const HOUR = 3600_000;
@@ -126,11 +127,12 @@ export function parseEventInput(d: Json, nowMs: number): EventInput {
 
 // ---------------------------------------------------------------- helpers
 
+/** The event with its team-only fields merged in (catalog/eventPrivate.ts). */
 async function loadEvent(tx: Transaction, orgId: string, eventId: string) {
   const ref = eventRef(eventId);
-  const snap = await tx.get(ref);
+  const [snap, priv] = await Promise.all([tx.get(ref), readPrivate(tx, eventId)]);
   if (!snap.exists || snap.data()!.orgId !== orgId) throw notFoundHere("event");
-  return { ref, ev: snap.data()! };
+  return { ref, ev: withPrivate(snap.data()!, priv) };
 }
 
 function occupied(o: Partial<OccupancyCounters> | undefined): number {
@@ -286,7 +288,7 @@ export async function saveEventCommand(uid: string, data: unknown) {
       ? ((await tx.get(experienceRef(input.experienceId))).data() as Json)
       : await loadApprovedExperience(tx, orgId, input.experienceId);
     await assertArena(tx, input.arenaId, input.capacity.max);
-    await assertResponsibility(tx, orgId, eventId, input.primaryUid, input.staffUids);
+    const { primaryIsOwner } = await assertResponsibility(tx, orgId, eventId, input.primaryUid, input.staffUids);
 
     const endsAt = Timestamp.fromMillis(input.startsAt.toMillis() + input.durationMinutes * 60_000);
     // On sale: keep the approved size on record so growth stays measured against it.
@@ -322,12 +324,13 @@ export async function saveEventCommand(uid: string, data: unknown) {
       eligibility: { ageMin: x.ageMin, ageMax: x.ageMax ?? null, genderRule: x.genderRule },
       cancellationPolicy: cancellation.preset,
       cancellation,
-      responsibility: { primaryUid: input.primaryUid, staffUids: input.staffUids },
+      // primaryIsOwner: the team app labels the owner without reading the owner's id.
+      responsibility: { primaryUid: input.primaryUid, staffUids: input.staffUids, primaryIsOwner },
       updatedAt: now,
       updatedBy: uid,
     };
     if (!current) {
-      tx.create(eventRef(eventId), {
+      writeEvent(tx, eventId, orgId, {
         ...doc,
         occupancy: EMPTY_OCCUPANCY,
         publishedAt: null,
@@ -335,11 +338,11 @@ export async function saveEventCommand(uid: string, data: unknown) {
         version: 1,
         createdAt: now,
         createdBy: uid,
-      });
+      }, { create: true });
     } else {
       const reset = nextStatus === "draft" ? { publishedAt: null } : {};
       if (nextStatus === "draft") tx.delete(db().collection(COLLECTIONS.eventCommercials).doc(eventId));
-      tx.update(eventRef(eventId), { ...doc, ...reset, version: ((current.version as number) ?? 0) + 1 });
+      writeEvent(tx, eventId, orgId, { ...doc, ...reset, version: ((current.version as number) ?? 0) + 1 }, { current });
     }
     writeAudit(tx, {
       action: unpublish ? "catalog.event-unpublished-for-edit" : "catalog.event-saved",
@@ -367,7 +370,7 @@ export async function submitEventCommand(uid: string, data: unknown) {
   return runCommand("catalog.event-submitted", uid, rid, async (tx, now) => {
     const m = await requirePermission(uid, orgId, "events.submit", { tx, eventId });
     const agreement = requireAgreement(agreementVersion, uid, now);
-    const { ref, ev } = await loadEvent(tx, orgId, eventId);
+    const { ev } = await loadEvent(tx, orgId, eventId);
     if (ev.status !== "draft" && ev.status !== "changes-requested") {
       throw precondition("Only draft events can be sent for review.", undefined, { status: ev.status });
     }
@@ -414,11 +417,11 @@ export async function submitEventCommand(uid: string, data: unknown) {
       createdAt: now,
       updatedAt: now,
     });
-    tx.update(ref, {
+    writeEvent(tx, eventId, orgId, {
       status: "submitted", submittedAt: now, governanceCaseId: caseRef.id, organizerAgreement: agreement,
       cancellation, cancellationPolicy: cancellation.preset,
       version: ((ev.version as number) ?? 0) + 1, updatedAt: now, updatedBy: uid,
-    });
+    }, { current: ev });
     writeAudit(tx, {
       action: "catalog.event-submitted", actorUid: uid, actorRole: actorRole(m), resourceType: "event", resourceId: eventId, orgId,
       before: { status: ev.status }, after: { status: "submitted", governanceCaseId: caseRef.id, risk, agreementVersion: agreement.version }, requestId: rid,
@@ -436,7 +439,7 @@ export async function publishEventCommand(uid: string, data: unknown) {
   const eventId = docId(d.eventId, "eventId");
   return runCommand("catalog.event-published", uid, rid, async (tx, now) => {
     const m = await requirePermission(uid, orgId, "events.publish", { tx, eventId });
-    const { ref, ev } = await loadEvent(tx, orgId, eventId);
+    const { ev } = await loadEvent(tx, orgId, eventId);
     const orgSnap = await tx.get(organizerRef(orgId));
     const xSnap = await tx.get(experienceRef(ev.experienceId));
     const agreements = await tx.get(
@@ -474,14 +477,14 @@ export async function publishEventCommand(uid: string, data: unknown) {
     if (!resp?.primaryUid) throw precondition("Assign a responsible person before publishing.");
     await assertResponsibility(tx, orgId, eventId, resp.primaryUid, resp.staffUids ?? []);
 
-    tx.update(ref, {
+    writeEvent(tx, eventId, orgId, {
       status: "published",
       publishedAt: now,
       publishedBy: uid,
       version: ((ev.version as number) ?? 0) + 1,
       updatedAt: now,
       updatedBy: uid,
-    });
+    }, { current: ev });
     // The commission snapshot lives outside the (public) event document.
     tx.set(db().collection(COLLECTIONS.eventCommercials).doc(eventId), {
       eventId,
@@ -510,12 +513,12 @@ export async function setEventResponsibilityCommand(uid: string, data: unknown) 
   const staffUids = uidList(d.staffUids, "Staff", 50).filter((u) => u !== primaryUid);
   return runCommand("catalog.event-responsibility-set", uid, rid, async (tx, now) => {
     const m = await requirePermission(uid, orgId, "events.edit", { tx, eventId });
-    const { ref, ev } = await loadEvent(tx, orgId, eventId);
+    const { ev } = await loadEvent(tx, orgId, eventId);
     if (["completed", "cancelled", "rejected"].includes(ev.status)) {
       throw precondition("This event is closed; its team can't be changed.", undefined, { status: ev.status });
     }
-    await assertResponsibility(tx, orgId, eventId, primaryUid, staffUids);
-    tx.update(ref, { responsibility: { primaryUid, staffUids }, version: ((ev.version as number) ?? 0) + 1, updatedAt: now, updatedBy: uid });
+    const { primaryIsOwner } = await assertResponsibility(tx, orgId, eventId, primaryUid, staffUids);
+    writeEvent(tx, eventId, orgId, { responsibility: { primaryUid, staffUids, primaryIsOwner }, version: ((ev.version as number) ?? 0) + 1, updatedAt: now, updatedBy: uid }, { current: ev });
     writeAudit(tx, {
       action: "catalog.event-responsibility-set", actorUid: uid, actorRole: actorRole(m), resourceType: "event", resourceId: eventId, orgId,
       before: { responsibility: ev.responsibility ?? null }, after: { responsibility: { primaryUid, staffUids } }, requestId: rid,
@@ -534,7 +537,7 @@ export async function setEventPhaseCommand(uid: string, data: unknown) {
   const phase = oneOf(d.phase, "phase", ["booking-closed", "live", "completed"] as const);
   return runCommand("catalog.event-phase-set", uid, rid, async (tx, now) => {
     const m = await requirePermission(uid, orgId, "events.operate", { tx, eventId });
-    const { ref, ev } = await loadEvent(tx, orgId, eventId);
+    const { ev } = await loadEvent(tx, orgId, eventId);
     const from = PHASE_ORDER.indexOf(ev.status as Phase);
     const to = PHASE_ORDER.indexOf(phase);
     if (from < 0) throw precondition("Only published events move through these phases.", undefined, { status: ev.status });
@@ -553,7 +556,7 @@ export async function setEventPhaseCommand(uid: string, data: unknown) {
       throw precondition("An event can only be completed after it has ended.", "Mark it completed once the event is over.");
     }
     const stamp = { "booking-closed": "bookingClosedAt", live: "liveAt", completed: "completedAt" }[phase];
-    tx.update(ref, { status: phase, [stamp]: now, version: ((ev.version as number) ?? 0) + 1, updatedAt: now, updatedBy: uid });
+    writeEvent(tx, eventId, orgId, { status: phase, [stamp]: now, version: ((ev.version as number) ?? 0) + 1, updatedAt: now, updatedBy: uid }, { current: ev });
     writeAudit(tx, {
       action: "catalog.event-phase-set", actorUid: uid, actorRole: actorRole(m), resourceType: "event", resourceId: eventId, orgId,
       before: { status: ev.status }, after: { status: phase }, requestId: rid,
@@ -579,7 +582,7 @@ async function cancelInTx(
   }
   const caseId = ev.governanceCaseId as string | null;
   const caseSnap = caseId && ev.status === "submitted" ? await tx.get(db().collection(COLLECTIONS.governanceCases).doc(caseId)) : null;
-  tx.update(eventRef(eventId), {
+  writeEvent(tx, eventId, ev.orgId as string, {
     status: "cancelled",
     cancelledAt: now,
     cancelledBy: actor.uid,
@@ -589,7 +592,7 @@ async function cancelInTx(
     version: ((ev.version as number) ?? 0) + 1,
     updatedAt: now,
     updatedBy: actor.uid,
-  });
+  }, { current: ev });
   if (caseSnap?.exists && ["pending", "under-review", "information-requested"].includes(caseSnap.data()!.status)) {
     tx.update(caseSnap.ref, { status: "cancelled", version: (caseSnap.data()!.version ?? 0) + 1, updatedAt: now, cancelReason: "Event cancelled by organizer." });
   }
@@ -623,9 +626,9 @@ export async function adminCancelEventCommand(admin: { uid: string; roleId: stri
   const eventId = docId(d.eventId, "eventId");
   const reason = cancelReason(d.reason);
   return runCommand("catalog.event-cancelled-by-admin", admin.uid, rid, async (tx, now) => {
-    const snap = await tx.get(eventRef(eventId));
+    const [snap, priv] = await Promise.all([tx.get(eventRef(eventId)), readPrivate(tx, eventId)]);
     if (!snap.exists) throw notFoundHere("event");
-    return cancelInTx(tx, now, eventId, snap.data()!, { uid: admin.uid, role: `platform:${admin.roleId}`, by: "admin" }, reason, rid);
+    return cancelInTx(tx, now, eventId, withPrivate(snap.data()!, priv), { uid: admin.uid, role: `platform:${admin.roleId}`, by: "admin" }, reason, rid);
   });
 }
 

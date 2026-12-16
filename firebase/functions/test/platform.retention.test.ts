@@ -170,3 +170,48 @@ test("a hold that appears after the files are gone is re-checked in the recordin
   expect(purged).toHaveLength(1);
   expect(purged[0]!.after).toMatchObject({ legalHoldActiveAtRecord: true });
 });
+
+describe("privacy", () => {
+  test("a former host's KYC is purged once its retention period ends, not before, and never under a legal hold", async () => {
+    const [due, notYet, held] = [uniq("kh-due"), uniq("kh-later"), uniq("kh-held")];
+    for (const uid of [due, notYet, held]) seedFiles(uid, 2);
+    await db().doc(`kycRetention/${due}`).set({ uid: due, reason: "former-host", deleteAfter: ts(-DAY) });
+    await db().doc(`kycDocuments/${due}`).set({ documents: {} });
+    await db().doc(`kycRetention/${notYet}`).set({ uid: notYet, reason: "former-host", deleteAfter: ts(30 * DAY) });
+    await db().doc(`kycRetention/${held}`).set({ uid: held, reason: "former-host", deleteAfter: ts(-DAY) });
+    await hold(held);
+
+    await runRetention();
+
+    expect(remaining(due)).toBe(0);
+    expect(await get(`kycRetention/${due}`)).toBeUndefined();
+    expect(await get(`kycDocuments/${due}`)).toBeUndefined();
+    expect(remaining(notYet)).toBe(2);
+    expect(remaining(held)).toBe(2);
+    expect(await get(`kycRetention/${held}`)).toBeDefined();
+  });
+
+  test("the one-time clean-up moves old events' team fields, re-keys old public reviews and strips operator ids from support replies", async () => {
+    const ev = uniq("ev-legacy");
+    await db().doc(`events/${ev}`).set({ orgId: "org-legacy", status: "published", title: "Old", responsibility: { primaryUid: "lead-9", staffUids: ["s-1"] }, createdBy: "lead-9", cancelReason: null });
+    const reviewId = `${uniq("ev")}__cust-legacy-1`;
+    await db().doc(`reviews/${reviewId}`).set({ authorUid: "cust-legacy-1", rating: 4 });
+    await db().doc(`publicReviews/${reviewId}`).set({ authorName: "Asha", rating: 4 });
+    const sr = uniq("sr-legacy");
+    await db().doc(`supportRequests/${sr}`).set({ uid: "cust-legacy-2", messages: [{ from: "customer", body: "Hi" }, { from: "pulse", body: "Hello", by: "ops-uid-7" }] });
+    await db().doc(`${JOB_STATE}/privacyBackfill_v1`).delete();
+
+    for (let i = 0; i < 30; i++) {
+      const run = await runRetention({ maxPerTask: 2_000 });
+      if ((run.steps.privacyBackfill as { done?: boolean } | undefined)?.done) break;
+    }
+
+    const pub = (await get(`events/${ev}`))!;
+    for (const k of ["responsibility", "createdBy"]) expect(pub).not.toHaveProperty(k);
+    expect(await get(`eventPrivate/${ev}`)).toMatchObject({ orgId: "org-legacy", status: "published", responsibility: { primaryUid: "lead-9" }, createdBy: "lead-9" });
+    expect(await get(`publicReviews/${reviewId}`)).toBeUndefined();
+    const { publicReviewId } = await import("../src/catalog/reviews");
+    expect(await get(`publicReviews/${publicReviewId(reviewId)}`)).toMatchObject({ authorName: "Asha", rating: 4 });
+    expect(JSON.stringify(await get(`supportRequests/${sr}`))).not.toContain("ops-uid-7");
+  });
+});
