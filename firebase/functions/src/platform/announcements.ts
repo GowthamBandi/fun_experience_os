@@ -634,18 +634,18 @@ export async function advanceAnnouncementWindows(): Promise<{ wentLive: number; 
 /* ------------------------------------------------------------ callables */
 
 export const saveAnnouncement = callable(async (data, context) =>
-  saveAnnouncementCommand(requireCapability(context, "announcements.manage"), data));
+  saveAnnouncementCommand(await requireCapability(context, "announcements.manage"), data));
 
 export const setAnnouncementStatus = callable(async (data, context) =>
-  setAnnouncementStatusCommand(requireCapability(context, "announcements.manage"), data), { timeoutSeconds: 300 });
+  setAnnouncementStatusCommand(await requireCapability(context, "announcements.manage"), data), { timeoutSeconds: 300 });
 
 export const previewAudience = callable(async (data, context) => {
-  requireCapability(context, "announcements.manage");
+  await requireCapability(context, "announcements.manage");
   return previewAudienceQuery(data);
 }, { timeoutSeconds: 120 });
 
 export const getAnnouncementStats = callable(async (data, context) => {
-  requireCapability(context, "announcements.manage");
+  await requireCapability(context, "announcements.manage");
   return announcementStatsQuery(data);
 });
 

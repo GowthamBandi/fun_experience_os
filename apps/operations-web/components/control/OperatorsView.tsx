@@ -13,11 +13,12 @@ import { CALLABLE_CAPABILITY, ROLE_LABEL, can } from "@/lib/console/capabilities
 import { APPLY_NOTE, ROLE_BLURB, ROLE_TONE, STATUS_TONE, operatorConsequence, operatorCounts, planOperatorChange, toOperatorRow, type OperatorRow } from "@/lib/control";
 import { CONFIRM_PHRASES } from "@/lib/console/actions";
 import { cn } from "@/lib/format";
-import { resetOperatorAuthenticator, setOperatorAccess } from "@/lib/governance-api";
+import { isPendingApproval, resetOperatorAuthenticator, setOperatorAccess } from "@/lib/governance-api";
 import { useNow } from "@/lib/hooks";
 import { useGovernanceCollection } from "@/lib/use-governance";
 import { useSearchParamSetter } from "@/lib/use-search-param";
 import { ControlSuspense, SummaryPill } from "./ControlBits";
+import { PendingAdminRequests } from "./PendingAdminRequests";
 
 const LABEL = "text-[12px] font-semibold text-text-3";
 const INPUT = "field mt-1.5 h-11 w-full rounded-control px-3.5 text-[14px] text-text";
@@ -88,6 +89,7 @@ function Operators() {
         ),
         execute: async (_requestId, reason) => {
           const result = await setOperatorAccess({ uid: grantUid, roleId: grantRole, status: "active", reason, actorUid: user?.uid });
+          if (isPendingApproval(result)) return { tone: "info", title: "Waiting for a second admin", body: result.message };
           return { tone: "ok", title: `${ROLE_LABEL[result.roleId as OperatorRole] ?? result.roleId} granted`, body: `${result.uid} is now ${result.status}. ${APPLY_NOTE}` };
         },
       }
@@ -149,6 +151,7 @@ function Operators() {
         </Note>
       ) : null}
       {!canManage ? <Note>Read-only: only a Platform Owner can change operator access.</Note> : null}
+      <PendingAdminRequests />
 
       {error ? (
         <Card>
@@ -242,6 +245,7 @@ function OperatorDrawer({
           ),
           execute: async (_requestId, reason) => {
             const result = await setOperatorAccess({ uid: row.id, roleId: plan.roleId ?? "", status: plan.status, reason, actorUid });
+            if (isPendingApproval(result)) return { tone: "info", title: "Waiting for a second admin", body: result.message };
             return { tone: "ok", title: `Access updated · ${row.name}`, body: `${ROLE_LABEL[result.roleId as OperatorRole] ?? result.roleId}, ${result.status}. ${APPLY_NOTE}` };
           },
         }

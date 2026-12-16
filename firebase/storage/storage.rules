@@ -17,10 +17,20 @@ service firebase.storage {
       return request.auth.token.get('firebase', {}).get('sign_in_second_factor', '') == 'totp'
         || (request.auth.token.get('aud', '').matches('demo-.*') && request.auth.token.get('email', '').matches('.*@pulse[.]test'));
     }
+    // The operator record (Firestore users/{uid}) must still agree with the
+    // token, so a disabled or demoted operator loses file access at once.
+    function operatorRecordMatches() {
+      let path = /databases/(default)/documents/users/$(request.auth.uid);
+      return !firestore.exists(path) || (
+        firestore.get(path).data.get('status', 'active') == 'active'
+        && firestore.get(path).data.get('roleId', request.auth.token.get('roleId', '')) == request.auth.token.get('roleId', '')
+      );
+    }
     function isAdmin() {
-      return request.auth != null && request.auth.token.get('email_verified', false) == true
+      return signedIn() && request.auth.token.get('email_verified', false) == true
         && request.auth.token.get('roleId', '') in ['platform-owner', 'super-admin']
-        && operatorSecondFactor();
+        && operatorSecondFactor()
+        && operatorRecordMatches();
     }
     function membershipPath(orgId) {
       return /databases/(default)/documents/memberships/$(orgId + '__' + request.auth.uid);
@@ -36,8 +46,15 @@ service firebase.storage {
     function isImage() { return request.resource.contentType.matches('image/(jpeg|png|webp)'); }
     function isDocument() { return request.resource.contentType.matches('image/(jpeg|png)|application/pdf'); }
 
+    // An admin opens one KYC file through openKycDocument (audited), which
+    // writes a grant valid for 5 minutes. No grant, no download.
+    function kycViewGranted(userId, fileName) {
+      let path = /databases/(default)/documents/kycViewGrants/$(request.auth.uid + '__' + userId + '__' + fileName);
+      return firestore.exists(path) && firestore.get(path).data.expiresAt > request.time;
+    }
+
     match /kyc/{userId}/{fileName} {
-      allow read: if (signedIn() && request.auth.uid == userId) || isAdmin();
+      allow read: if (signedIn() && request.auth.uid == userId) || (isAdmin() && kycViewGranted(userId, fileName));
       // Storage treats an overwrite as `create`; `resource == null` makes
       // verification documents write-once (tamper-evident for review).
       allow create: if signedIn() && request.auth.uid == userId && resource == null

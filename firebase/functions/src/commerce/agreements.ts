@@ -13,6 +13,7 @@
  */
 
 import { db, serverNow } from "../platform/firestore";
+import { assertEligibleSecondApprover } from "../platform/auth";
 import { DomainError, notFound, precondition } from "../platform/errors";
 import { writeAudit } from "../platform/audit";
 import { C } from "./config";
@@ -88,6 +89,7 @@ export async function decideCommercialAgreement(
         nextStep: "Commercial terms always need two different admins.",
       });
     }
+    if (input.action === "approve") await assertEligibleSecondApprover(admin.uid);
     const current = input.action === "approve"
       ? await tx.get(db().collection(C.commercialAgreements).where("orgId", "==", a.orgId).where("status", "==", "approved"))
       : null;

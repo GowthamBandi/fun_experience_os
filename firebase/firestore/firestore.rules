@@ -35,8 +35,19 @@ service cloud.firestore {
       return request.auth.token.get('firebase', {}).get('sign_in_second_factor', '') == 'totp'
         || (request.auth.token.get('aud', '').matches('demo-.*') && request.auth.token.get('email', '').matches('.*@pulse[.]test'));
     }
+    // The operator record (users/{uid}, server-written with every claim change)
+    // must still agree with the token: a disabled, suspended or demoted
+    // operator loses access at once, not when the old token expires.
+    function operatorRecordMatches() {
+      let path = /databases/$(database)/documents/users/$(uid());
+      return !exists(path) || (
+        get(path).data.get('status', 'active') == 'active'
+        && get(path).data.get('roleId', request.auth.token.get('roleId', '')) == request.auth.token.get('roleId', '')
+      );
+    }
     function verifiedOperator() {
-      return signedIn() && request.auth.token.get('email_verified', false) == true && notDisabled() && operatorSecondFactor();
+      return signedIn() && request.auth.token.get('email_verified', false) == true && notDisabled() && operatorSecondFactor()
+        && operatorRecordMatches();
     }
     function platformRole() { return request.auth.token.get('roleId', ''); }
     function isAdmin() { return verifiedOperator() && platformRole() in ['platform-owner', 'super-admin']; }
@@ -459,6 +470,12 @@ service cloud.firestore {
     }
 
     match /auditEvents/{id} {
+      allow read: if isAdmin() || isAuditor();
+      allow write: if false;
+    }
+
+    // Two-person admin changes waiting for a second admin (functions/src/platform/adminRequests.ts).
+    match /adminRequests/{id} {
       allow read: if isAdmin() || isAuditor();
       allow write: if false;
     }

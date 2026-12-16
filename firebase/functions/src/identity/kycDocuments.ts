@@ -15,7 +15,7 @@
 import { getStorage } from "firebase-admin/storage";
 import type { Transaction } from "firebase-admin/firestore";
 import { writeAudit } from "../platform/audit";
-import { COLLECTIONS, app, db, serverNow, type Timestamp } from "../platform/firestore";
+import { COLLECTIONS, app, db, serverNow, Timestamp } from "../platform/firestore";
 import { DomainError, precondition } from "../platform/errors";
 import type { PhoneActor } from "./common";
 
@@ -72,6 +72,79 @@ export function setKycStorageStatForTests(fn: StorageStat | null): void {
   stat = fn ?? defaultStat;
 }
 
+/**
+ * Removes the object's Firebase download token. With a token, anyone holding
+ * the link can download the file forever without signing in; without one, a
+ * KYC file opens only through Storage rules (the owner, or an admin with a
+ * short view grant from openKycDocument).
+ */
+export type TokenStrip = (path: string) => Promise<void>;
+
+const defaultStrip: TokenStrip = async (path) => {
+  await getStorage(app()).bucket().file(path).setMetadata({ metadata: { firebaseStorageDownloadTokens: null } });
+};
+
+let strip: TokenStrip = defaultStrip;
+
+export function setKycTokenStripForTests(fn: TokenStrip | null): void {
+  strip = fn ?? defaultStrip;
+}
+
+/* ------------------------------------------------------- admin: open a file */
+
+export const KYC_VIEW_GRANTS = "kycViewGrants";
+/** How long an admin may download a KYC file after asking to open it. */
+export const KYC_VIEW_GRANT_SECONDS = 5 * 60;
+
+/** Grant id read by storage.rules: `{adminUid}__{applicantUid}__{fileName}`. */
+export const kycViewGrantId = (adminUid: string, path: string) => {
+  const [, owner, file] = path.split("/");
+  return `${adminUid}__${owner}__${file}`;
+};
+
+/**
+ * Admin opens a KYC document: only a file on someone's KYC record, every view
+ * audited with what the admin was doing, and a grant that lets this admin
+ * download that one file for KYC_VIEW_GRANT_SECONDS (storage.rules).
+ */
+export async function openKycDocumentCommand(
+  admin: { uid: string; roleId: string },
+  data: unknown
+): Promise<{ path: string; expiresAt: string }> {
+  const d = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
+  const path = typeof d.path === "string" ? d.path : "";
+  const context = typeof d.context === "string" ? d.context.trim() : "";
+  const m = /^kyc\/([A-Za-z0-9_-]{1,128})\/([A-Za-z0-9._-]{1,128})$/.exec(path);
+  if (!m) throw new DomainError("INVALID_INPUT", "That isn't a verification document.");
+  if (context.length < 3 || context.length > 200) throw new DomainError("INVALID_INPUT", "Say what you're reviewing (3–200 characters).");
+  const owner = m[1]!;
+
+  const record = (await db().collection(KYC_COLLECTION).doc(owner).get()).data();
+  const current = Object.values((record?.documents ?? {}) as Record<string, KycDocumentEntry>).map((e) => e.path);
+  const old = (Array.isArray(record?.history) ? (record!.history as Array<{ path?: unknown }>) : []).map((h) => h.path);
+  if (![...current, ...old].includes(path)) throw new DomainError("NOT_FOUND", "That document isn't on anyone's verification record.");
+
+  await strip(path);
+  const now = serverNow();
+  const expiresAt = Timestamp.fromMillis(now.toMillis() + KYC_VIEW_GRANT_SECONDS * 1000);
+  const batch = db().batch();
+  batch.set(db().collection(KYC_VIEW_GRANTS).doc(kycViewGrantId(admin.uid, path)), {
+    adminUid: admin.uid, path, createdAt: now, expiresAt,
+  });
+  writeAudit(batch, {
+    action: "organizer.kyc-document-viewed",
+    actorUid: admin.uid,
+    actorRole: `platform:${admin.roleId}`,
+    resourceType: "kycDocument",
+    resourceId: owner,
+    after: { path },
+    reason: context,
+    source: "operations-console",
+  });
+  await batch.commit();
+  return { path, expiresAt: expiresAt.toDate().toISOString() };
+}
+
 /* ----------------------------------------------------------------- command */
 
 export function parseAttachKyc(data: unknown): { requestId: string; slot: KycSlot; path: string } {
@@ -100,6 +173,8 @@ export async function attachKycDocument(
   if (object.size <= 0 || object.size > KYC_MAX_BYTES) {
     throw new DomainError("INVALID_INPUT", "The file must be smaller than 10 MB.");
   }
+  // No permanent download link on a verification document (see TokenStrip).
+  await strip(command.path);
 
   const ref = db().collection(KYC_COLLECTION).doc(actor.uid);
   const appRef = db().collection(COLLECTIONS.organizerApplications).doc(actor.uid);

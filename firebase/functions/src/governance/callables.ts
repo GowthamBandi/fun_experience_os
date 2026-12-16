@@ -20,7 +20,7 @@ const codeSecrets = enforceAppCheck ? [SECRET_NAMES.codePepper] : [];
 
 export const decideCase = functions.runWith({ enforceAppCheck, secrets: codeSecrets }).https.onCall(async (data, context) => {
   try {
-    return await decideGovernanceCase(parseDecisionCommand(data), requireAdmin(context, "decide governance cases"));
+    return await decideGovernanceCase(parseDecisionCommand(data), await requireAdmin(context, "decide governance cases"));
   } catch (error) {
     callableError("decideCase", error, data, context);
   }
@@ -28,7 +28,7 @@ export const decideCase = functions.runWith({ enforceAppCheck, secrets: codeSecr
 
 export const setMarketplaceEntityStatus = functions.runWith({ enforceAppCheck }).https.onCall(async (data, context) => {
   try {
-    return await changeMarketplaceEntityStatus(parseEntityStatusCommand(data), requireAdmin(context, "change marketplace access"));
+    return await changeMarketplaceEntityStatus(parseEntityStatusCommand(data), await requireAdmin(context, "change marketplace access"));
   } catch (error) {
     callableError("setMarketplaceEntityStatus", error, data, context);
   }
@@ -38,7 +38,7 @@ export const setMarketplaceEntityStatus = functions.runWith({ enforceAppCheck })
 /** Console: new Organizer Code for an approved applicant; the old one dies. */
 export const reissueOrganizerCode = functions.runWith({ enforceAppCheck, secrets: codeSecrets }).https.onCall(async (data, context) => {
   try {
-    return await reissueOrganizerActivationCode(parseReissueOrganizerCodeCommand(data), requireAdmin(context, "re-issue organizer codes"));
+    return await reissueOrganizerActivationCode(parseReissueOrganizerCodeCommand(data), await requireAdmin(context, "re-issue organizer codes"));
   } catch (error) {
     callableError("reissueOrganizerCode", error, data, context);
   }

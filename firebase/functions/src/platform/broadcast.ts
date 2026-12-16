@@ -37,7 +37,7 @@ export async function assertBroadcastQuota(message?: string): Promise<void> {
 }
 
 export const sendBroadcast = callable(async (data, context) => {
-  const admin = requireAdmin(context, "broadcast");
+  const admin = await requireAdmin(context, "broadcast");
   const d = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
   const audience = oneOf(d.audience, "audience", ["all", "city"] as const);
   const city = audience === "city" ? cityKey(String(d.city ?? "")).replace(/ /g, "-") : null;

@@ -32,6 +32,7 @@ import { assertServedCity } from "../platform/serviceCities";
 import { callable, docId, int, obj, oneOf, requestId, str } from "../platform/callable";
 import { requirePhoneUser } from "../platform/actors";
 import { requireAdmin } from "../platform/auth";
+import { anotherAdminCanApprove, openAdminRequest } from "../platform/adminRequests";
 import { DomainError, precondition } from "../platform/errors";
 import { consumeLimit, type LimitName } from "../platform/rateLimit";
 import { COLLECTIONS, db, Timestamp } from "../platform/firestore";
@@ -618,9 +619,40 @@ export const setEventResponsibility = callable(async (data, context) =>
 );
 export const setEventPhase = callable(async (data, context) => setEventPhaseCommand(await limitedUid(context, "catalogOps"), data));
 export const cancelEvent = callable(async (data, context) => cancelEventCommand(await limitedUid(context, "eventCancel"), data));
-export const adminCancelEvent = callable(async (data, context) =>
-  adminCancelEventCommand(requireAdmin(context, "cancel events"), data)
-);
+/** Confirmed bookings that took money: cancelling the event refunds every one of them. */
+export async function paidBookingCount(eventId: string): Promise<number> {
+  const snap = await db().collection(COLLECTIONS.bookings).where("eventId", "==", eventId).where("status", "==", "confirmed").get();
+  return snap.docs.filter((d) => Number(d.data().amountMinor ?? 0) > 0).length;
+}
+
+/**
+ * Admin cancel. An event with paid bookings refunds all of them, so when
+ * another admin can approve, the cancel waits for that second admin
+ * (platform/adminRequests.ts); otherwise it happens at once.
+ */
+export const adminCancelEvent = callable(async (data, context) => {
+  const admin = await requireAdmin(context, "cancel events");
+  const d = obj(data);
+  const rid = requestId(d.requestId);
+  const eventId = docId(d.eventId, "eventId");
+  const reason = cancelReason(d.reason);
+  const paid = await paidBookingCount(eventId);
+  if (paid > 0 && (await anotherAdminCanApprove(admin.uid))) {
+    const ev = (await eventRef(eventId).get()).data();
+    if (!ev) throw notFoundHere("event");
+    if (!PRE_COMPLETED.includes(ev.status as string)) {
+      throw precondition(`This event is ${ev.status} and can't be cancelled.`, undefined, { status: ev.status });
+    }
+    return openAdminRequest(admin, {
+      kind: "event-cancel",
+      payload: { eventId, reason },
+      summary: `Cancel "${String(ev.title ?? eventId)}" and refund ${paid} paid booking${paid === 1 ? "" : "s"}`,
+      reason,
+      requestId: rid,
+    });
+  }
+  return adminCancelEventCommand(admin, data);
+});
 
 
 /** Great-circle distance in metres. */

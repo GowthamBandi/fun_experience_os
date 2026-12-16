@@ -1,7 +1,9 @@
 import * as functions from "firebase-functions/v1";
 import { getAuth } from "firebase-admin/auth";
+import { FieldValue } from "firebase-admin/firestore";
 import { app, db, COLLECTIONS, serverNow } from "../platform/firestore";
-import { requireActor } from "../platform/auth";
+import { isAdminRole, requireActor } from "../platform/auth";
+import { anotherAdminCanApprove, openAdminRequest } from "../platform/adminRequests";
 import { DomainError, invalidInput, notPermitted } from "../platform/errors";
 import { correlationIdOf, logCallableFailure } from "../platform/log";
 import { isWellFormed } from "../platform/callable";
@@ -23,44 +25,120 @@ function parse(data: unknown) {
   return { uid, roleId, status, reason };
 }
 
+export type OperatorAccessCommand = ReturnType<typeof parse>;
+
+const isActiveAdmin = (rec: { roleId?: unknown; status?: unknown } | undefined) => !!rec && isAdminRole(rec.roleId) && rec.status === "active";
+
+/**
+ * True when the change gives someone admin power they don't have now: a new
+ * active platform-owner / super-admin, or a super-admin becoming owner.
+ */
+export function raisesPrivilege(before: { roleId?: unknown; status?: unknown } | undefined, after: { roleId: string; status: string }): boolean {
+  if (!isActiveAdmin(after)) return false;
+  if (!isActiveAdmin(before)) return true;
+  return after.roleId === "platform-owner" && before!.roleId !== "platform-owner";
+}
+
+/** Chozo always keeps one active Platform Owner: nobody can remove the last one. */
+async function assertKeepsAnOwner(command: OperatorAccessCommand, before: { roleId?: unknown; status?: unknown } | undefined): Promise<void> {
+  const wasOwner = before?.roleId === "platform-owner" && before?.status === "active";
+  const staysOwner = command.roleId === "platform-owner" && command.status === "active";
+  if (!wasOwner || staysOwner) return;
+  const owners = await db().collection(COLLECTIONS.users).where("roleId", "==", "platform-owner").where("status", "==", "active").get();
+  if (!owners.docs.some((d) => d.id !== command.uid)) {
+    throw new DomainError("PRECONDITION", "Chozo needs at least one active Platform Owner.", {
+      nextStep: "Make another operator Platform Owner first, then change this account.",
+    });
+  }
+}
+
+/**
+ * Applies an operator access change: claims, Auth login on/off, the operator
+ * record (read live by every admin check), audit, and an alert when it grants
+ * admin power. Every change signs the operator out everywhere, so the next
+ * token carries the new role. Used directly and by an approved admin request.
+ */
+export async function applyOperatorAccess(
+  command: OperatorAccessCommand,
+  actor: { uid: string; roleId: string },
+  approval: { requestId: string; proposedBy: string } | null = null
+): Promise<{ uid: string; roleId: string; status: string }> {
+  const firestore = db();
+  const userRef = firestore.collection(COLLECTIONS.users).doc(command.uid);
+  const before = (await userRef.get()).data();
+  await assertKeepsAnOwner(command, before);
+
+  const auth = getAuth(app());
+  const user = await auth.getUser(command.uid);
+  const previousClaims = user.customClaims ?? {};
+  const previouslyDisabled = user.disabled;
+  const disabled = command.status !== "active";
+  const granted = raisesPrivilege(before, command);
+  await auth.setCustomUserClaims(command.uid, { ...previousClaims, roleId: command.roleId, disabled });
+  // A disabled or suspended operator can't sign in again at all.
+  if (user.disabled !== disabled) await auth.updateUser(command.uid, { disabled });
+
+  try {
+    const now = serverNow();
+    await firestore.runTransaction(async (transaction) => {
+      const previous = await transaction.get(userRef);
+      const prev = previous.data();
+      // The second-approver wait starts when admin power starts; it is cleared when it ends.
+      const privilegedSince = !isActiveAdmin(command)
+        ? FieldValue.delete()
+        : isActiveAdmin(prev) ? (prev?.privilegedSince ?? FieldValue.delete()) : now;
+      transaction.set(userRef, {
+        uid: command.uid, displayName: user.displayName ?? user.email ?? "Operator", email: user.email ?? null,
+        roleId: command.roleId, scope: "platform", franchiseId: null, territoryIds: [], status: command.status,
+        privilegedSince,
+        createdAt: prev?.createdAt ?? now, createdBy: prev?.createdBy ?? actor.uid,
+        updatedAt: now, updatedBy: actor.uid, version: Number(prev?.version ?? 0) + 1,
+      }, { merge: true });
+      transaction.create(firestore.collection(COLLECTIONS.auditEvents).doc(), {
+        action: "access.operator-updated", actorUid: actor.uid, actorRoleId: actor.roleId,
+        resourceType: "user", resourceId: command.uid,
+        before: previous.exists ? { roleId: prev?.roleId, status: prev?.status } : null,
+        after: { roleId: command.roleId, status: command.status }, reason: command.reason, at: now, schemaVersion: 1,
+        ...(approval ? { approvedBy: actor.uid, proposedBy: approval.proposedBy, adminRequestId: approval.requestId } : {}),
+      });
+      if (granted) {
+        transaction.set(firestore.collection(COLLECTIONS.riskAlerts).doc(), {
+          kind: "operator-access-granted", severity: "high", status: "open", orgId: null,
+          summary: `${user.email ?? command.uid} was made ${command.roleId === "platform-owner" ? "Platform Owner" : "Super Admin"}.`,
+          detail: { uid: command.uid, roleId: command.roleId, by: approval?.proposedBy ?? actor.uid, approvedBy: approval ? actor.uid : null, reason: command.reason },
+          createdAt: now,
+        });
+      }
+    });
+  } catch (error) {
+    await auth.setCustomUserClaims(command.uid, previousClaims);
+    if (previouslyDisabled !== disabled) await auth.updateUser(command.uid, { disabled: previouslyDisabled });
+    throw error;
+  }
+  await auth.revokeRefreshTokens(command.uid);
+  return { uid: command.uid, roleId: command.roleId, status: command.status };
+}
+
 export const setOperatorAccess = functions.runWith({ enforceAppCheck: process.env.FUNCTIONS_EMULATOR !== "true" }).https.onCall(async (data, context) => {
   try {
-    const actor = requireActor(context);
+    const actor = await requireActor(context);
     if (actor.roleId !== "platform-owner") throw notPermitted("manage Super Admin access");
     const command = parse(data);
     if (command.uid === actor.uid && command.status !== "active") throw invalidInput("You cannot suspend or disable your own account.");
 
-    const auth = getAuth(app());
-    const user = await auth.getUser(command.uid);
-    const previousClaims = user.customClaims ?? {};
-    const disabled = command.status !== "active";
-    await auth.setCustomUserClaims(command.uid, { ...previousClaims, roleId: command.roleId, disabled });
-    if (disabled) await auth.revokeRefreshTokens(command.uid);
-
-    try {
-      const firestore = db();
-      const now = serverNow();
-      await firestore.runTransaction(async (transaction) => {
-        const userRef = firestore.collection(COLLECTIONS.users).doc(command.uid);
-        const previous = await transaction.get(userRef);
-        transaction.set(userRef, {
-          uid: command.uid, displayName: user.displayName ?? user.email ?? "Operator", email: user.email ?? null,
-          roleId: command.roleId, scope: "platform", franchiseId: null, territoryIds: [], status: command.status,
-          createdAt: previous.data()?.createdAt ?? now, createdBy: previous.data()?.createdBy ?? actor.uid,
-          updatedAt: now, updatedBy: actor.uid, version: Number(previous.data()?.version ?? 0) + 1,
-        }, { merge: true });
-        transaction.create(firestore.collection(COLLECTIONS.auditEvents).doc(), {
-          action: "access.operator-updated", actorUid: actor.uid, actorRoleId: actor.roleId,
-          resourceType: "user", resourceId: command.uid,
-          before: previous.exists ? { roleId: previous.data()?.roleId, status: previous.data()?.status } : null,
-          after: { roleId: command.roleId, status: command.status }, reason: command.reason, at: now, schemaVersion: 1,
-        });
+    const before = (await db().collection(COLLECTIONS.users).doc(command.uid).get()).data();
+    await assertKeepsAnOwner(command, before);
+    if (raisesPrivilege(before, command) && (await anotherAdminCanApprove(actor.uid, command.uid))) {
+      const who = before?.email ?? (await getAuth(app()).getUser(command.uid)).email ?? command.uid;
+      return await openAdminRequest(actor, {
+        kind: "operator-access",
+        payload: { ...command },
+        summary: `Make ${who} ${command.roleId === "platform-owner" ? "Platform Owner" : "Super Admin"}`,
+        reason: command.reason,
+        subjectUid: command.uid,
       });
-    } catch (error) {
-      await auth.setCustomUserClaims(command.uid, previousClaims);
-      throw error;
     }
-    return { uid: command.uid, roleId: command.roleId, status: command.status };
+    return await applyOperatorAccess(command, actor);
   } catch (error) {
     logCallableFailure("setOperatorAccess", error, { uid: context.auth?.uid ?? null, correlationId: correlationIdOf(context) });
     const domain = error instanceof DomainError ? error : new DomainError("INTERNAL", "Access could not be updated.", { nextStep: "Try again. If this continues, contact platform engineering." });
@@ -90,7 +168,7 @@ function parseReset(data: unknown) {
  */
 export const resetOperatorAuthenticator = functions.runWith({ enforceAppCheck: process.env.FUNCTIONS_EMULATOR !== "true" }).https.onCall(async (data, context) => {
   try {
-    const actor = requireActor(context);
+    const actor = await requireActor(context);
     if (actor.roleId !== "platform-owner") throw notPermitted("reset an operator's authenticator");
     const command = parseReset(data);
     if (command.uid === actor.uid) throw invalidInput("You can't reset your own authenticator here. Ask another Platform Owner, or use the reset script.");

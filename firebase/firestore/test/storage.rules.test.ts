@@ -7,7 +7,7 @@ import { initializeTestEnvironment, assertFails, assertSucceeds, RulesTestEnviro
 import { TOTP_SIGN_IN } from "./operator-token";
 import { readFileSync } from "fs";
 import { resolve } from "path";
-import { doc, setDoc, updateDoc } from "firebase/firestore";
+import { doc, setDoc, Timestamp, updateDoc } from "firebase/firestore";
 import { getMetadata, ref, uploadBytes, deleteObject } from "firebase/storage";
 
 const PROJECT_ID = "demo-experience-os";
@@ -75,6 +75,63 @@ async function member(orgId: string, uid: string, permissions: string[], extra: 
   );
 }
 
+/** What openKycDocument writes: this admin may download this file until [ms] from now. */
+async function grant(adminUid: string, owner: string, file: string, ms: number) {
+  await env.withSecurityRulesDisabled(async (ctx) =>
+    setDoc(doc(ctx.firestore(), `kycViewGrants/${adminUid}__${owner}__${file}`), {
+      adminUid, path: `kyc/${owner}/${file}`, expiresAt: Timestamp.fromMillis(Date.now() + ms),
+    })
+  );
+}
+
+async function operatorRecord(uid: string, data: Record<string, unknown>) {
+  await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), `users/${uid}`), { uid, scope: "platform", ...data }));
+}
+
+describe("kyc documents: who may open them", () => {
+  test("ATTACK: a disabled admin can't read KYC files, even with a grant", async () => {
+    const owner = `kyc-dis-${s}`;
+    const path = `kyc/${owner}/id.pdf`;
+    await env.withSecurityRulesDisabled(async (c) => {
+      await uploadBytes(ref(c.storage(), path), bytes(10), { contentType: "application/pdf" });
+    });
+    const adminUid = `admin-dis-${s}`;
+    await grant(adminUid, owner, "id.pdf", 5 * 60_000);
+    // The disabled claim alone is enough.
+    const claimDisabled = env.authenticatedContext(adminUid, { roleId: "super-admin", email_verified: true, disabled: true, firebase: TOTP_SIGN_IN }).storage();
+    await assertFails(getMetadata(ref(claimDisabled, path)));
+    // An old token without the claim is refused once the operator record says disabled.
+    await operatorRecord(adminUid, { roleId: "super-admin", status: "disabled" });
+    const oldToken = env.authenticatedContext(adminUid, { roleId: "super-admin", email_verified: true, disabled: false, firebase: TOTP_SIGN_IN }).storage();
+    if (crossService) await assertFails(getMetadata(ref(oldToken, path)));
+  });
+
+  test("ATTACK: a demoted admin's old token can't read KYC files", async () => {
+    const owner = `kyc-dem-${s}`;
+    const path = `kyc/${owner}/id.pdf`;
+    await env.withSecurityRulesDisabled(async (c) => {
+      await uploadBytes(ref(c.storage(), path), bytes(10), { contentType: "application/pdf" });
+    });
+    const adminUid = `admin-dem-${s}`;
+    await grant(adminUid, owner, "id.pdf", 5 * 60_000);
+    await operatorRecord(adminUid, { roleId: "auditor", status: "active" });
+    const oldToken = env.authenticatedContext(adminUid, { roleId: "super-admin", email_verified: true, disabled: false, firebase: TOTP_SIGN_IN }).storage();
+    if (crossService) await assertFails(getMetadata(ref(oldToken, path)));
+  });
+
+  test("an expired or someone else's grant doesn't open the file", async () => {
+    const owner = `kyc-exp-${s}`;
+    const path = `kyc/${owner}/id.pdf`;
+    await env.withSecurityRulesDisabled(async (c) => {
+      await uploadBytes(ref(c.storage(), path), bytes(10), { contentType: "application/pdf" });
+    });
+    await grant(`admin-${s}`, owner, "id.pdf", -1_000);
+    await assertFails(getMetadata(ref(adminCtx(), path)));
+    await grant(`someone-else-${s}`, owner, "id.pdf", 5 * 60_000);
+    await assertFails(getMetadata(ref(adminCtx(), path)));
+  });
+});
+
 describe("kyc documents", () => {
   test("an admin who signed in without the authenticator-app step can't open KYC files", async () => {
     const owner = `kyc-owner-${s}`;
@@ -91,7 +148,10 @@ describe("kyc documents", () => {
     const path = `kyc/${owner}/pan.pdf`;
     await assertSucceeds(uploadBytes(ref(user(owner), path), bytes(1024), { contentType: "application/pdf" }));
     await assertSucceeds(getMetadata(ref(user(owner), path)));
-    await assertSucceeds(getMetadata(ref(adminCtx(), path)));
+    // An admin opens a KYC file only with a live view grant from openKycDocument.
+    await assertFails(getMetadata(ref(adminCtx(), path)));
+    await grant(`admin-${s}`, owner, "pan.pdf", 5 * 60_000);
+    await allowedViaMembership(getMetadata(ref(adminCtx(), path)));
     await assertFails(getMetadata(ref(user(`other-${s}`), path)));
     await assertFails(getMetadata(ref(env.unauthenticatedContext().storage(), path)));
     // Nobody writes into someone else's KYC folder, and uploads are immutable.

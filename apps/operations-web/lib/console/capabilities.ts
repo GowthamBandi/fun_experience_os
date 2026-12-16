@@ -91,6 +91,8 @@ export const CALLABLE_CAPABILITY = {
   setCategoryCover: "governance.decide",
   decidePayoutAccount: "governance.decide",
   revealPayoutAccount: "payouts.reveal",
+  decideAdminRequest: "governance.decide",
+  openKycDocument: "governance.decide",
   saveAnnouncement: "announcements.manage",
   setAnnouncementStatus: "announcements.manage",
   previewAudience: "announcements.manage",

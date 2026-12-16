@@ -321,8 +321,70 @@ export async function decideCommercialAgreement(input: { requestId: string; agre
 
 /* ------------------------------------------------ operator access (us-central1) */
 
+/** Granting admin power waits for a second admin when one exists (the answer is then a PendingApproval). */
 export async function setOperatorAccess(input: { uid: string; roleId: string; status: string; reason: string; actorUid?: string | null }) {
-  return call<{ uid: string; roleId: string; status: string }>(legacy(), "setOperatorAccess", buildSetOperatorAccessPayload(input));
+  return call<{ uid: string; roleId: string; status: string } | PendingApproval>(legacy(), "setOperatorAccess", buildSetOperatorAccessPayload(input));
+}
+
+/* ------------------------------------- two-person admin requests (asia-south1) */
+
+/**
+ * The answer of setOperatorAccess, setAppConfig and adminCancelEvent when the
+ * change now waits for a second admin (firebase/functions/src/platform/adminRequests.ts).
+ */
+export interface PendingApproval { pendingApproval: true; requestId: string; message: string }
+
+export function isPendingApproval(result: unknown): result is PendingApproval {
+  return typeof result === "object" && result !== null && (result as { pendingApproval?: unknown }).pendingApproval === true;
+}
+
+export type AdminRequestDecision = "approve" | "reject" | "withdraw";
+
+/** decideAdminRequest: a different admin approves or rejects; the proposer may withdraw. */
+export async function decideAdminRequest(input: { requestId: string; decision: AdminRequestDecision; reason: string }) {
+  return call<{ requestId: string; status: string; result?: unknown }>(regional(), "decideAdminRequest", input);
+}
+
+export interface AdminRequestRow {
+  id: string;
+  kind: string;
+  summary: string;
+  reason: string;
+  subjectUid: string | null;
+  proposedBy: string;
+  proposedAt: Date | null;
+  expiresAt: Date | null;
+}
+
+const toDate = (v: unknown): Date | null =>
+  v && typeof (v as { toDate?: unknown }).toDate === "function" ? (v as { toDate: () => Date }).toDate() : null;
+
+/** Live list of changes waiting for a second admin, newest first (admins and auditors read them). */
+export function subscribePendingAdminRequests(observer: (rows: AdminRequestRow[]) => void, onError: (message: string) => void) {
+  return onSnapshot(
+    query(collection(getFirebaseClient().firestore, "adminRequests"), where("status", "==", "pending"), limit(100)),
+    (snap) => {
+      const now = Date.now();
+      const rows = snap.docs
+        .map((d) => {
+          const r = d.data();
+          return {
+            id: d.id,
+            kind: String(r.kind ?? ""),
+            summary: String(r.summary ?? ""),
+            reason: String(r.reason ?? ""),
+            subjectUid: typeof r.subjectUid === "string" ? r.subjectUid : null,
+            proposedBy: String(r.proposedBy ?? ""),
+            proposedAt: toDate(r.proposedAt),
+            expiresAt: toDate(r.expiresAt),
+          };
+        })
+        .filter((r) => !r.expiresAt || r.expiresAt.getTime() > now)
+        .sort((a, b) => (b.proposedAt?.getTime() ?? 0) - (a.proposedAt?.getTime() ?? 0));
+      observer(rows);
+    },
+    (error) => onError(error.message),
+  );
 }
 
 /** resetOperatorAuthenticator (us-central1, Platform Owner): clears a lost authenticator and signs the operator out. */
@@ -372,10 +434,19 @@ export async function revealPayoutAccount(input: { orgId: string; reason: string
   return call<RevealedPayoutAccount>(regional(), "revealPayoutAccount", input);
 }
 
-/** A short-lived download link for a KYC document (admins may read kyc/** under storage.rules). */
-export async function kycDocumentUrl(path: string): Promise<string> {
-  const { getDownloadURL, ref } = await import("firebase/storage");
-  return getDownloadURL(ref(getFirebaseClient().storage, path));
+/**
+ * Opens a KYC document: openKycDocument audits the view and grants this admin
+ * 5 minutes on that one file (storage.rules), then the file is downloaded with
+ * the admin's own sign-in. Returns a blob: URL that lives only in this tab;
+ * there is no shareable link. [context] says what the admin is reviewing.
+ */
+export async function kycDocumentUrl(path: string, context: string): Promise<string> {
+  await call<{ path: string; expiresAt: string }>(regional(), "openKycDocument", { path, context });
+  const { getBlob, ref } = await import("firebase/storage");
+  const blob = await getBlob(ref(getFirebaseClient().storage, path));
+  const url = URL.createObjectURL(blob);
+  setTimeout(() => URL.revokeObjectURL(url), 5 * 60_000);
+  return url;
 }
 
 /* ------------------------------------------------ support (asia-south1) */
@@ -424,7 +495,7 @@ export interface AppConfig { minBuild: number; maintenance: boolean; maintenance
 
 /** Forced-update floor and maintenance screen for the mobile app (platform/appConfig.ts). */
 export async function setAppConfig(input: AppConfig & { reason: string }) {
-  return call<AppConfig>(regional(), "setAppConfig", input);
+  return call<AppConfig | PendingApproval>(regional(), "setAppConfig", input);
 }
 
 export interface ServiceCity { key: string; name: string; state: string; active: boolean; lat?: number; lng?: number }

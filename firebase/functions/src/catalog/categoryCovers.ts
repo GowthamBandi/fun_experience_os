@@ -38,7 +38,7 @@ export function isCategoryMediaUrl(url: string, key: string): boolean {
 
 /** Console: set (url) or clear (url = "") a category's cover. */
 export const setCategoryCover = callable(async (data, context) => {
-  const admin = requireAdmin(context, "categories.cover");
+  const admin = await requireAdmin(context, "categories.cover");
   const d = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
   const key = oneOf(d.category, "category", CATEGORY_COVER_KEYS as unknown as readonly string[]);
   const url = typeof d.url === "string" ? d.url.trim() : "";

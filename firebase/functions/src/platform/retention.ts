@@ -427,7 +427,7 @@ export const runDataRetention = functions
 
 /** Console: place or release a legal hold (platform-owner / super-admin). */
 export const setLegalHold = callable(async (data, context) => {
-  const admin = requireAdmin(context, "legal-holds.manage");
+  const admin = await requireAdmin(context, "legal-holds.manage");
   const d = obj(data);
   return setLegalHoldSvc(admin, {
     requestId: requestId(d.requestId),

@@ -32,7 +32,7 @@ export const setOrganizerBlock = callable(async (data, context) => {
 
 /** Console: reply and/or change status. */
 export const respondSupportRequest = callable(async (data, context) => {
-  const admin = requireAdmin(context, "support.respond");
+  const admin = await requireAdmin(context, "support.respond");
   const d = obj(data);
   return respondSvc(admin, {
     requestId: requestId(d.requestId),

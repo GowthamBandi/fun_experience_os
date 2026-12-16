@@ -28,6 +28,7 @@
 
 import type { Transaction } from "firebase-admin/firestore";
 import { Timestamp, db, serverNow } from "../platform/firestore";
+import { assertEligibleSecondApprover } from "../platform/auth";
 import { DomainError, notFound, precondition } from "../platform/errors";
 import { writeAudit } from "../platform/audit";
 import { C } from "./config";
@@ -377,6 +378,7 @@ export async function decideCustomerCharges(
         nextStep: "Charges changes need two admins: ask another admin to approve it.",
       });
     }
+    if (input.decision !== "reject") await assertEligibleSecondApprover(admin.uid);
     const current = (await tx.get(scopeRef(change.scope))).data();
     const now = serverNow();
     let status: ChargeChangeStatus;

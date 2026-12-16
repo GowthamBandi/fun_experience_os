@@ -11,6 +11,7 @@
 # What it does:
 #   1. enables the Google APIs the backend, console and app use;
 #   2. creates the (default) Firestore database in asia-south1 if missing;
+#   2c. sets Storage CORS so the console can open KYC files (firebase/storage/cors.json);
 #   3. generates CODE_PEPPER and TICKET_SIGNING_KEY (random, 48 bytes) if absent;
 #   4. asks for the Razorpay key id / key secret / webhook secret if absent
 #      (hidden input; press Enter to skip and set them later);
@@ -50,6 +51,21 @@ gcloud projects add-iam-policy-binding "$PROJECT_ID" \
   --member="serviceAccount:service-${PROJECT_NUMBER}@gcp-sa-firebasestorage.iam.gserviceaccount.com" \
   --role="roles/firebaserules.firestoreServiceAgent" --condition=None >/dev/null
 echo "granted: roles/firebaserules.firestoreServiceAgent to the Storage service agent"
+
+echo "-- 2c. Storage CORS (the console downloads KYC files in the browser)"
+# KYC files carry no download link: the console fetches them with the admin's
+# own sign-in (getBlob) after openKycDocument grants 5 minutes. Browsers need
+# CORS for that. It opens nothing by itself: storage.rules still decide.
+BUCKET=""
+for b in "${PROJECT_ID}.firebasestorage.app" "${PROJECT_ID}.appspot.com"; do
+  if gcloud storage buckets describe "gs://$b" --project "$PROJECT_ID" >/dev/null 2>&1; then BUCKET="$b"; break; fi
+done
+if [[ -n "$BUCKET" ]]; then
+  gcloud storage buckets update "gs://$BUCKET" --project "$PROJECT_ID" --cors-file=firebase/storage/cors.json >/dev/null
+  echo "set: CORS on gs://$BUCKET"
+else
+  echo "SKIPPED: no default Storage bucket yet (Firebase console → Storage → Get started), then rerun"
+fi
 
 has_secret() { firebase functions:secrets:get "$1" --project "$ENV_NAME" >/dev/null 2>&1; }
 set_secret_from_stdin() { firebase functions:secrets:set "$1" --project "$ENV_NAME" --data-file=- --force >/dev/null; }

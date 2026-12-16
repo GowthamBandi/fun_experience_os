@@ -14,7 +14,7 @@ import { call, callCode, callErr, phoneCtx, adminCtx, uniq, rid, db, Timestamp, 
 import * as identity from "../src/identity";
 import { decideCase } from "../src/governance/callables";
 import { decryptDetails, encryptDetails, maskUpi } from "../src/commerce/payoutAccounts";
-import { setKycStorageStatForTests } from "../src/identity/kycDocuments";
+import { setKycStorageStatForTests, setKycTokenStripForTests } from "../src/identity/kycDocuments";
 
 async function seedOwner(orgId: string, owner: string, staff?: string) {
   await db().doc(`organizers/${orgId}`).set({ status: "active", displayName: "Trail Co", ownerUid: owner, version: 1 });
@@ -144,8 +144,14 @@ describe("payout accounts", () => {
 
 describe("KYC documents", () => {
   const objects = new Map<string, { contentType: string; size: number }>();
-  beforeAll(() => setKycStorageStatForTests(async (p) => objects.get(p) ?? null));
-  afterAll(() => setKycStorageStatForTests(null));
+  beforeAll(() => {
+    setKycStorageStatForTests(async (p) => objects.get(p) ?? null);
+    setKycTokenStripForTests(async () => undefined);
+  });
+  afterAll(() => {
+    setKycStorageStatForTests(null);
+    setKycTokenStripForTests(null);
+  });
 
   const attach = (uid: string, slot: string, path: string) =>
     call<{ slot: string; replayed: boolean }>(identity.attachKycDocument, { requestId: rid(), slot, path }, phoneCtx(uid));

@@ -310,9 +310,9 @@ export async function searchAccountsQuery(data: unknown): Promise<{ accounts: Ac
 /* ------------------------------------------------------------ callables */
 
 export const setAccountStatus = callable(async (data, context) =>
-  setAccountStatusCommand(requireCapability(context, "accounts.moderate"), data), { timeoutSeconds: 120 });
+  setAccountStatusCommand(await requireCapability(context, "accounts.moderate"), data), { timeoutSeconds: 120 });
 
 export const searchAccounts = callable(async (data, context) => {
-  requireCapability(context, ["announcements.manage", "accounts.moderate"]);
+  await requireCapability(context, ["announcements.manage", "accounts.moderate"]);
   return searchAccountsQuery(data);
 });

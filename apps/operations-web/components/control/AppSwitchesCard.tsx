@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Smartphone } from "lucide-react";
 import { Badge, Button, Card, useToast } from "@/components/pulse";
-import { setAppConfig } from "@/lib/governance-api";
+import { isPendingApproval, setAppConfig } from "@/lib/governance-api";
 import { useLiveDocument } from "@/lib/use-governance";
 
 /**
@@ -33,8 +33,9 @@ export function AppSwitchesCard() {
   const save = async () => {
     setSaving(true);
     try {
-      await setAppConfig({ minBuild: build, maintenance, maintenanceMessage: maintenance ? message.trim() : null, reason: reason.trim() });
-      toast.show({ tone: "ok", title: "App switches saved", body: maintenance ? "The app now shows the maintenance screen." : `Minimum build ${build}.` });
+      const result = await setAppConfig({ minBuild: build, maintenance, maintenanceMessage: maintenance ? message.trim() : null, reason: reason.trim() });
+      if (isPendingApproval(result)) toast.show({ tone: "info", title: "Waiting for a second admin", body: result.message });
+      else toast.show({ tone: "ok", title: "App switches saved", body: maintenance ? "The app now shows the maintenance screen." : `Minimum build ${build}.` });
       setReason("");
     } catch (e) {
       toast.show({ tone: "err", title: "Couldn't save", body: e instanceof Error ? e.message : String(e) });

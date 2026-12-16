@@ -193,7 +193,7 @@ export const listEventAttendees = callable(async (data, context) => {
 
 export const decideRefund = callable(
   async (data, context) => {
-    const admin = requireAdmin(context, "refunds.decide");
+    const admin = await requireAdmin(context, "refunds.decide");
     const d = obj(data);
     return decideRefundSvc(admin, {
       requestId: requestId(d.requestId),
@@ -206,7 +206,7 @@ export const decideRefund = callable(
 );
 
 export const buildSettlement = callable(async (data, context) => {
-  const admin = requireAdmin(context, "settlements.build");
+  const admin = await requireAdmin(context, "settlements.build");
   const d = obj(data);
   const periodEnd = new Date(str(d.periodEnd, "periodEnd", 10, 40));
   if (Number.isNaN(periodEnd.getTime()) || periodEnd.getTime() > Date.now()) {
@@ -216,7 +216,7 @@ export const buildSettlement = callable(async (data, context) => {
 });
 
 export const proposeCommercialAgreement = callable(async (data, context) => {
-  const admin = requireAdmin(context, "commercials.propose");
+  const admin = await requireAdmin(context, "commercials.propose");
   const d = obj(data);
   return proposeCommercialAgreementSvc(admin, {
     requestId: requestId(d.requestId),
@@ -228,7 +228,7 @@ export const proposeCommercialAgreement = callable(async (data, context) => {
 });
 
 export const decideCommercialAgreement = callable(async (data, context) => {
-  const admin = requireAdmin(context, "commercials.decide");
+  const admin = await requireAdmin(context, "commercials.decide");
   const d = obj(data);
   return decideCommercialAgreementSvc(admin, {
     requestId: requestId(d.requestId),
@@ -239,7 +239,7 @@ export const decideCommercialAgreement = callable(async (data, context) => {
 });
 
 export const decideSettlement = callable(async (data, context) => {
-  const admin = requireAdmin(context, "settlements.decide");
+  const admin = await requireAdmin(context, "settlements.decide");
   const d = obj(data);
   return decideSettlementSvc(admin, {
     requestId: requestId(d.requestId),
@@ -252,7 +252,7 @@ export const decideSettlement = callable(async (data, context) => {
 
 /** Admin: deduction (−) or credit (+) on a settlement before it is approved. */
 export const adjustSettlement = callable(async (data, context) => {
-  const admin = requireAdmin(context, "settlements.adjust");
+  const admin = await requireAdmin(context, "settlements.adjust");
   const d = obj(data);
   const op = oneOf(d.op, "op", ["add", "remove", "confirm"] as const);
   const base = {
@@ -279,7 +279,7 @@ function chargeScope(raw: unknown): ChargeScopeInput {
 
 /** Admin: proposes what customers pay on top of the ticket (a different admin approves). */
 export const proposeCustomerCharges = callable(async (data, context) => {
-  const admin = requireAdmin(context, "charges.propose");
+  const admin = await requireAdmin(context, "charges.propose");
   const d = obj(data);
   const from = d.effectiveFrom === null || d.effectiveFrom === undefined ? null : new Date(str(d.effectiveFrom, "effectiveFrom", 10, 40));
   if (from && Number.isNaN(from.getTime())) throw new DomainError("INVALID_INPUT", "Pick a valid start date.");
@@ -296,7 +296,7 @@ export const proposeCustomerCharges = callable(async (data, context) => {
 
 /** Admin (not the proposer): approves or rejects a proposed charges change. */
 export const decideCustomerCharges = callable(async (data, context) => {
-  const admin = requireAdmin(context, "charges.decide");
+  const admin = await requireAdmin(context, "charges.decide");
   const d = obj(data);
   return decideCustomerChargesSvc(admin, {
     requestId: requestId(d.requestId),
@@ -308,7 +308,7 @@ export const decideCustomerCharges = callable(async (data, context) => {
 
 /** Admin: waives (or restores) Chozo's customer charges on one event or trip. */
 export const setFeeWaiver = callable(async (data, context) => {
-  const admin = requireAdmin(context, "charges.waive");
+  const admin = await requireAdmin(context, "charges.waive");
   const d = obj(data);
   return setFeeWaiverSvc(admin, {
     requestId: requestId(d.requestId),
@@ -346,9 +346,25 @@ export const setPayoutAccount = callable(async (data, context) => {
   return setPayoutAccountCommand(uid, { ...parsePayoutInput(d), requestId: requestId(d.requestId) });
 }, { secrets: bind(PAYOUT) });
 
+/**
+ * Per-admin daily caps on the most sensitive money actions. A real day of
+ * verifying new organizers stays far below them; a stolen session can't
+ * harvest every bank account or wave through a batch of fake ones.
+ */
+export const ADMIN_DAILY_CAPS = {
+  payoutReveal: { limit: 20, message: "You've viewed 20 sets of bank details today. The limit resets in 24 hours." },
+  payoutVerify: { limit: 40, message: "You've decided 40 payout accounts today. The limit resets in 24 hours." },
+} as const;
+
+async function consumeAdminDailyCap(uid: string, cap: keyof typeof ADMIN_DAILY_CAPS): Promise<void> {
+  const c = ADMIN_DAILY_CAPS[cap];
+  await consumeRateLimit({ bucket: `admin-${cap}_${uid}`, limit: c.limit, windowSeconds: 24 * 60 * 60, message: c.message });
+}
+
 /** Console: verify or reject a pending payout account. */
 export const decidePayoutAccount = callable(async (data, context) => {
-  const admin = requireAdmin(context, "payouts.verify");
+  const admin = await requireAdmin(context, "payouts.verify");
+  await consumeAdminDailyCap(admin.uid, "payoutVerify");
   const d = obj(data);
   return decidePayoutAccountCommand(admin, {
     requestId: requestId(d.requestId),
@@ -361,14 +377,15 @@ export const decidePayoutAccount = callable(async (data, context) => {
 
 /** Console, platform owner: the full payout details (audited). */
 export const revealPayoutAccount = callable(async (data, context) => {
-  const admin = requireAdmin(context, "payouts.reveal");
+  const admin = await requireAdmin(context, "payouts.reveal");
+  await consumeAdminDailyCap(admin.uid, "payoutReveal");
   const d = obj(data);
   return revealPayoutAccountQuery(admin, { orgId: docId(d.orgId, "orgId"), reason: str(d.reason, "Reason", 5, 300) });
 }, { secrets: bind(PAYOUT) });
 
 /** Platform Owner: GST TCS / income-tax TDS held back on every new settlement (0 = off). */
 export const setPayoutTaxes = callable(async (data, context) => {
-  const admin = requireAdmin(context, "payouts.taxes");
+  const admin = await requireAdmin(context, "payouts.taxes");
   const d = obj(data);
   return setPayoutTaxesSvc(admin, {
     requestId: requestId(d.requestId),
@@ -380,7 +397,7 @@ export const setPayoutTaxes = callable(async (data, context) => {
 
 /** Platform Owner: a bank bulk-transfer CSV for approved settlements (full account details, audited). */
 export const buildPayoutFile = callable(async (data, context) => {
-  const admin = requireAdmin(context, "payouts.file");
+  const admin = await requireAdmin(context, "payouts.file");
   const d = obj(data);
   const ids = Array.isArray(d.settlementIds) ? d.settlementIds.map((x) => compositeId(x, "settlementId")) : [];
   return buildPayoutFileSvc(admin, { settlementIds: ids, reason: str(d.reason, "Reason", 5, 300) });

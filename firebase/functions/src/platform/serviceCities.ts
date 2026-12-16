@@ -79,7 +79,7 @@ export function parseServiceCities(value: unknown): ServiceCity[] {
 }
 
 export const setServiceCities = callable(async (data, context) => {
-  const admin = requireAdmin(context, "app.config");
+  const admin = await requireAdmin(context, "app.config");
   const d = obj(data);
   const cities = parseServiceCities(d.cities);
   const reason = str(d.reason, "Reason", 3, 200);

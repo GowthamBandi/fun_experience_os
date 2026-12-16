@@ -100,7 +100,7 @@ export const setTripBoarding = callable(async (data, context) => {
 
 /* ----------------------------------------------------------------- console */
 
-export const reviewTrip = callable(async (data, context) => reviewTripCommand(requireAdmin(context, "review trips"), data));
+export const reviewTrip = callable(async (data, context) => reviewTripCommand(await requireAdmin(context, "review trips"), data));
 
 /* ---------------------------------------------------------------- customer */
 
@@ -163,7 +163,7 @@ export const cancelTripBooking = callable(
 /** Admin: approve (two admins above ₹10,000) or reject a trip refund held for review. */
 export const decideTripRefund = callable(
   async (data, context) => {
-    const admin = requireAdmin(context, "refunds.decide");
+    const admin = await requireAdmin(context, "refunds.decide");
     const d = obj(data);
     const decision = d.decision === "approve" ? "approve" : d.decision === "reject" ? "reject" : null;
     if (!decision) throw new DomainError("INVALID_INPUT", "Choose approve or reject.");

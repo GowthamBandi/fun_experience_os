@@ -14,6 +14,8 @@ export interface AuditRecord {
   reason?: string | null;
   requestId?: string | null;
   source?: "pulse-app" | "operations-console" | "webhook" | "scheduler" | "system";
+  /** Two-person decisions: who proposed the change the actor approved (platform/adminRequests.ts). */
+  approval?: { proposedBy: string; adminRequestId: string };
 }
 
 /**

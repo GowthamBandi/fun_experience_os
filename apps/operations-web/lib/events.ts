@@ -51,6 +51,9 @@ export function cancelEventKey(eventId: string, status: unknown): string {
 
 /** The toast for an adminCancelEvent result, titled from the server's `{ status }`. */
 export function cancelEventToast(result: unknown, title: string): ToastInput {
+  if (typeof result === "object" && result !== null && (result as Raw).pendingApproval === true) {
+    return { tone: "info", title: `Waiting for a second admin · ${title}`, body: "This event has paid bookings, so another admin must approve the cancellation (Operators → Waiting for a second admin)." };
+  }
   const status = typeof result === "object" && result !== null && typeof (result as Raw).status === "string" ? String((result as Raw).status) : null;
   if (status === "cancelled") {
     return { tone: "ok", title: `Event cancelled · ${title}`, body: "Refunds for every confirmed booking are being issued; attendees are notified." };

@@ -22,6 +22,7 @@
  */
 
 import { Timestamp, db, serverNow } from "../platform/firestore";
+import { assertEligibleSecondApprover } from "../platform/auth";
 import { DomainError, notFound, precondition } from "../platform/errors";
 import { writeAudit } from "../platform/audit";
 import { notify } from "../platform/notify";
@@ -422,6 +423,7 @@ export async function decideSettlement(
             nextStep: "Settlements above ₹50,000 need two different admins.",
           });
         }
+        if (s.netMinor > SETTLEMENT_DUAL_CONTROL_MINOR) await assertEligibleSecondApprover(admin.uid);
         // Money only goes to an account Chozo operations have verified.
         const account = await requireVerifiedPayoutAccount(tx, s.orgId);
         patch.paidTo = { method: account.method, masked: account.masked, holderName: account.holderName, accountVersion: account.version };
@@ -527,6 +529,7 @@ export async function adjustSettlement(
         if (changed.addedBy === admin.uid) {
           throw new DomainError("NOT_PERMITTED", "A different admin must confirm this line.", { nextStep: "Lines above ₹10,000 need two admins." });
         }
+        await assertEligibleSecondApprover(admin.uid);
         changed = { ...changed, confirmedBy: admin.uid };
         list[i] = changed;
       } else {

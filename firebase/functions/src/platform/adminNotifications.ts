@@ -334,12 +334,12 @@ export async function deleteTemplateCommand(admin: VerifiedActor, data: unknown)
 /* ------------------------------------------------------------- callables */
 
 export const sendNotification = callable(async (data, context) =>
-  sendNotificationCommand(requireCapability(context, "announcements.manage"), data), { timeoutSeconds: 540, memory: "512MB" });
+  sendNotificationCommand(await requireCapability(context, "announcements.manage"), data), { timeoutSeconds: 540, memory: "512MB" });
 
 export const cancelScheduledNotification = callable(async (data, context) =>
-  cancelScheduledNotificationCommand(requireCapability(context, "announcements.manage"), data));
+  cancelScheduledNotificationCommand(await requireCapability(context, "announcements.manage"), data));
 
-export const saveTemplate = callable(async (data, context) => saveTemplateCommand(requireCapability(context, "announcements.manage"), data));
+export const saveTemplate = callable(async (data, context) => saveTemplateCommand(await requireCapability(context, "announcements.manage"), data));
 
-export const deleteTemplate = callable(async (data, context) => deleteTemplateCommand(requireCapability(context, "announcements.manage"), data));
+export const deleteTemplate = callable(async (data, context) => deleteTemplateCommand(await requireCapability(context, "announcements.manage"), data));
 

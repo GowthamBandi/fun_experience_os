@@ -200,7 +200,7 @@ function KycDocuments({ applicantUid, kind }: { applicantUid: string; kind: stri
   const open = async (path: string) => {
     setOpening(path);
     try {
-      window.open(await kycDocumentUrl(path), "_blank", "noopener,noreferrer");
+      window.open(await kycDocumentUrl(path, `Reviewing the organizer application of ${applicantUid}`), "_blank", "noopener,noreferrer");
     } catch (e) {
       toast.show({ tone: "err", title: "Couldn’t open the document", body: e instanceof Error ? e.message : String(e) });
     } finally {

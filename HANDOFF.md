@@ -24,6 +24,32 @@ stay on purpose. Details in the app repo's `HANDOFF.md`.
 - Console uses the new Chozo logo (`apps/operations-web/public/brand/chozo-mark.png`, `app/icon.png`).
 Deploy: functions `resetOperatorAuthenticator`, `exportMyData` with the app build that calls them.
 
+## Admin account hardening (16 Dec 2026, branch `claude/admin-access-hardening`, not deployed)
+
+Audit P1 items A2–A7 (the audit itself stays in the private app repo).
+- **Access changes take effect at once.** Every admin check (`requireActor`, Firestore `verifiedOperator()`,
+  Storage `isAdmin()`) reads the operator record `users/{uid}`; if its status isn't active or its role differs
+  from the token's, access is refused. `setOperatorAccess` switches the Auth login off for disabled/suspended
+  operators (on again when re-activated) and signs them out on every change. `requireActor` etc. are now `async`:
+  always `await` them.
+- **Two-person changes** (`platform/adminRequests.ts`, `adminRequestDecide.ts`, console Operators → "Waiting for a
+  second admin"): granting admin power, switching maintenance on / raising the minimum build, and cancelling an
+  event with paid bookings wait for a different admin's approval when one exists. Requests expire after 72 h.
+- **7-day rule:** an operator made admin less than 7 days ago (`users/{uid}.privilegedSince`) can't give any
+  second approval (requests, agreements, charges, refunds, settlements, adjustments, trip refunds). The last
+  active Platform Owner can't be demoted or disabled. Every grant raises a high risk alert.
+- **Limits:** 300 admin calls per operator per 10 minutes; daily caps of 20 bank-detail reveals and 40 payout
+  account decisions per admin.
+- **KYC files:** no permanent download links. `openKycDocument` audits each view and grants 5 minutes on one
+  file; Storage rules require the grant; the console downloads with `getBlob`. Tokens are removed at upload
+  (`attachKycDocument`) and at each view. Files uploaded before this keep their token until first opened.
+- **Console:** `images.unoptimized` (Next image optimizer off).
+
+Deploy together, in this order: `firestore:indexes` (users roleId+status) → functions (all admin callables
+changed; new `decideAdminRequest`, `openKycDocument`) → `firestore:rules` + storage rules → console. Then run
+`scripts/provision-environment.sh <env>` once for the Storage CORS step (2c), or KYC files won't open in the
+console. Staging today has one Platform Owner, so nothing waits for approval until a second admin exists.
+
 ## Where work stopped (27 Nov 2026)
 
 Read the app repo's `HANDOFF.md` section "Where work stopped" (the open task list and the

@@ -1,8 +1,19 @@
 import type { CallableContext } from "firebase-functions/v1/https";
+import type { Transaction } from "firebase-admin/firestore";
 import { DomainError, notAuthenticated, notPermitted } from "./errors";
+import { COLLECTIONS, db, Timestamp } from "./firestore";
+import { consumeRateLimit } from "./rateLimit";
 
 export const ADMIN_ROLES = ["platform-owner", "super-admin"] as const;
 export type AdminRole = (typeof ADMIN_ROLES)[number];
+
+export const isAdminRole = (roleId: unknown): roleId is AdminRole => (ADMIN_ROLES as readonly unknown[]).includes(roleId);
+
+/** Every admin callable counts against one per-operator bucket. Far above a person clicking through the console. */
+export const ADMIN_ACTION_LIMIT = { limit: 300, windowSeconds: 10 * 60 } as const;
+
+/** An operator granted an admin role this recently can't be the second admin on a two-person decision. */
+export const SECOND_APPROVER_WAIT_DAYS = 7;
 
 export interface VerifiedActor {
   uid: string;
@@ -10,7 +21,65 @@ export interface VerifiedActor {
   email?: string;
 }
 
-export function requireActor(context: CallableContext): VerifiedActor {
+/**
+ * The console operator behind a callable: a verified email, the authenticator
+ * second factor, and a token whose role still matches the operator record.
+ * Claims live in the ID token for up to an hour, so the record is read on every
+ * call: a disabled, suspended or demoted operator is refused at once, not when
+ * the token expires. Every call also counts against the operator's rate limit.
+ */
+export async function requireActor(context: CallableContext): Promise<VerifiedActor> {
+  const actor = tokenActor(context);
+  await assertOperatorRecordMatches(actor);
+  await consumeRateLimit({
+    bucket: `admin_${actor.uid}`,
+    ...ADMIN_ACTION_LIMIT,
+    message: "Too many admin actions in a short time. Wait a few minutes, then try again.",
+  });
+  return actor;
+}
+
+/**
+ * Refuses when the operator record (users/{uid}, written with every claim
+ * change and never by clients) says the token's role or status is out of date.
+ */
+export async function assertOperatorRecordMatches(actor: VerifiedActor, tx?: Transaction): Promise<void> {
+  const ref = db().collection(COLLECTIONS.users).doc(actor.uid);
+  const snap = tx ? await tx.get(ref) : await ref.get();
+  if (!snap.exists) return;
+  const rec = snap.data() as { roleId?: unknown; status?: unknown };
+  if (rec.status !== undefined && rec.status !== "active") throw accessChanged();
+  if (rec.roleId !== undefined && rec.roleId !== actor.roleId) throw accessChanged();
+}
+
+function accessChanged(): DomainError {
+  return new DomainError("NOT_PERMITTED", "Your console access has changed.", {
+    nextStep: "Sign out, then sign in again. If you still can't get in, ask the Platform Owner.",
+    facts: { reason: "operator-record-changed" },
+  });
+}
+
+/**
+ * The second admin on a two-person decision must hold the admin role for at
+ * least SECOND_APPROVER_WAIT_DAYS, so one person can't create a second account
+ * and approve their own decisions with it. Operators from before this rule
+ * (no privilegedSince) are established.
+ */
+export async function assertEligibleSecondApprover(uid: string, tx?: Transaction, nowMs = Date.now()): Promise<void> {
+  const ref = db().collection(COLLECTIONS.users).doc(uid);
+  const snap = tx ? await tx.get(ref) : await ref.get();
+  const since = snap.data()?.privilegedSince as Timestamp | undefined;
+  if (!since || typeof since.toMillis !== "function") return;
+  const readyMs = since.toMillis() + SECOND_APPROVER_WAIT_DAYS * 24 * 60 * 60 * 1000;
+  if (nowMs < readyMs) {
+    throw new DomainError("NOT_PERMITTED", `Admins added in the last ${SECOND_APPROVER_WAIT_DAYS} days can't give the second approval yet.`, {
+      nextStep: "Ask another admin to approve this.",
+      facts: { reason: "second-approver-too-new", readyAt: new Date(readyMs).toISOString() },
+    });
+  }
+}
+
+function tokenActor(context: CallableContext): VerifiedActor {
   if (!context.auth) throw notAuthenticated();
   const roleId = String(context.auth.token.roleId ?? context.auth.token.role ?? "");
   const disabled = context.auth.token.disabled === true;
@@ -29,10 +98,10 @@ export function requireActor(context: CallableContext): VerifiedActor {
   };
 }
 
-export function requireAdmin(context: CallableContext, action: string): VerifiedActor {
-  const actor = requireActor(context);
-  if (!ADMIN_ROLES.includes(actor.roleId as AdminRole)) throw notPermitted(action);
-  return actor;
+export async function requireAdmin(context: CallableContext, action: string): Promise<VerifiedActor> {
+  // Role first: a non-admin is refused without touching the record or the limiter.
+  if (!isAdminRole(tokenActor(context).roleId)) throw notPermitted(action);
+  return requireActor(context);
 }
 
 /**
@@ -49,12 +118,11 @@ export const ADMIN_CAPABILITIES = {
 export type AdminCapability = keyof typeof ADMIN_CAPABILITIES;
 
 /** requireAdmin for a named capability: the caller's role must hold it. */
-export function requireCapability(context: CallableContext, capability: AdminCapability | AdminCapability[]): VerifiedActor {
-  const actor = requireActor(context);
+export async function requireCapability(context: CallableContext, capability: AdminCapability | AdminCapability[]): Promise<VerifiedActor> {
   const wanted = Array.isArray(capability) ? capability : [capability];
-  const ok = wanted.some((c) => (ADMIN_CAPABILITIES[c] as readonly string[]).includes(actor.roleId));
+  const ok = wanted.some((c) => (ADMIN_CAPABILITIES[c] as readonly string[]).includes(tokenActor(context).roleId));
   if (!ok) throw notPermitted(wanted.join(" or "));
-  return actor;
+  return requireActor(context);
 }
 
 /**

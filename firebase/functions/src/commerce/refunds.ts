@@ -12,6 +12,7 @@
 
 import { FieldValue, type Transaction } from "firebase-admin/firestore";
 import { bookingRef, db, receiptRef, serverNow, sessionRef } from "../platform/firestore";
+import { assertEligibleSecondApprover } from "../platform/auth";
 import { DomainError, notFound, precondition } from "../platform/errors";
 import { writeAudit } from "../platform/audit";
 import { notify } from "../platform/notify";
@@ -347,6 +348,7 @@ export async function decideRefund(
           nextStep: "Ask another Platform Owner or Super Admin to approve this refund.",
         });
       }
+      if ((refund.approvals ?? []).length > 0) await assertEligibleSecondApprover(admin.uid);
       const approvals = [...(refund.approvals ?? []), admin.uid];
       if (refund.amountMinor > REFUND_DUAL_CONTROL_MINOR && approvals.length < 2) {
         tx.update(refundRef(refund.id), { approvals, updatedAt: now });

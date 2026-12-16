@@ -72,6 +72,28 @@ test.each(["platform-owner", "super-admin"])("%s can read and list governance da
   await assertSucceeds(getDocs(collection(firestore, "governanceCases")));
 });
 
+test("ATTACK: an operator disabled or demoted on record loses access with their old token", async () => {
+  await seed("governanceCases/case-001");
+  // The token still says active super-admin (issued before the change, valid up to an hour).
+  const oldToken = claims("super-admin");
+  await seed("users/op-disabled", { uid: "op-disabled", roleId: "super-admin", status: "disabled" });
+  await seed("users/op-demoted", { uid: "op-demoted", roleId: "auditor", status: "active" });
+  await seed("users/op-active", { uid: "op-active", roleId: "super-admin", status: "active" });
+  await assertFails(getDoc(doc(testEnv.authenticatedContext("op-disabled", oldToken).firestore(), "governanceCases/case-001")));
+  await assertFails(getDoc(doc(testEnv.authenticatedContext("op-demoted", oldToken).firestore(), "governanceCases/case-001")));
+  await assertSucceeds(getDoc(doc(testEnv.authenticatedContext("op-active", oldToken).firestore(), "governanceCases/case-001")));
+});
+
+test("admin requests waiting for a second admin: admins and auditors read, nobody writes", async () => {
+  await seed("adminRequests/req-1", { kind: "app-config", status: "pending" });
+  const admin = testEnv.authenticatedContext("admin", claims("super-admin")).firestore();
+  await assertSucceeds(getDoc(doc(admin, "adminRequests/req-1")));
+  await assertSucceeds(getDoc(doc(testEnv.authenticatedContext("aud", claims("auditor")).firestore(), "adminRequests/req-1")));
+  await assertFails(getDoc(doc(testEnv.authenticatedContext("cust", { phone_number: "+919800000000" }).firestore(), "adminRequests/req-1")));
+  await assertFails(setDoc(doc(admin, "adminRequests/req-1"), { status: "approved" }));
+  await assertFails(setDoc(doc(admin, "kycViewGrants/admin__x__id.pdf"), { expiresAt: new Date(Date.now() + 3_600_000) }));
+});
+
 test("admins cannot bypass callable validation with direct writes", async () => {
   const firestore = testEnv.authenticatedContext("admin", claims("super-admin")).firestore();
   await assertFails(setDoc(doc(firestore, "governanceCases/case-001"), { status: "approved" }));

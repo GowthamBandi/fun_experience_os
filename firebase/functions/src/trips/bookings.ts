@@ -18,6 +18,7 @@
 
 import { randomInt } from "node:crypto";
 import type { Transaction } from "firebase-admin/firestore";
+import { assertEligibleSecondApprover } from "../platform/auth";
 import { DomainError, notFound, precondition, soldOut } from "../platform/errors";
 import { COLLECTIONS, Timestamp, db, serverNow } from "../platform/firestore";
 import { writeAudit } from "../platform/audit";
@@ -1154,6 +1155,7 @@ export async function decideTripRefundCommand(
       });
       return { refundId: input.refundId, status: "rejected" as const, approvals: (r.approvals ?? []).length, send: false };
     }
+    if ((r.approvals ?? []).some((uid) => uid !== admin.uid)) await assertEligibleSecondApprover(admin.uid);
     const approvals = [...new Set([...(r.approvals ?? []), admin.uid])];
     const needed = r.amountMinor > REFUND_DUAL_CONTROL_MINOR ? 2 : 1;
     const done = approvals.length >= needed;

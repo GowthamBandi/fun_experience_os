@@ -7,6 +7,7 @@ export {
   myAccess,
   submitOrganizerApplication,
   attachKycDocument,
+  openKycDocument,
   redeemOrganizerCode,
   inviteStaff,
   listStaff,

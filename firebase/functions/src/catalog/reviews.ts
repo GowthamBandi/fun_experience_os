@@ -369,5 +369,5 @@ export async function moderateReviewCommand(admin: { uid: string; roleId: string
 export const submitReview = callable(async (data, context) => submitReviewCommand((await requireCustomerAction(context)).uid, data));
 export const submitTripReview = callable(async (data, context) => submitTripReviewCommand((await requireCustomerAction(context)).uid, data));
 export const moderateReview = callable(async (data, context) =>
-  moderateReviewCommand(requireAdmin(context, "moderate reviews"), data)
+  moderateReviewCommand(await requireAdmin(context, "moderate reviews"), data)
 );
