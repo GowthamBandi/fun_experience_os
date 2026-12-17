@@ -39,7 +39,9 @@ export type RefundStatus =
   | "rejected"
   | "processing"
   | "completed"
-  | "failed";
+  | "failed"
+  /** Gave up after REFUND_MAX_ATTEMPTS: an admin re-sends it or settles it by hand. */
+  | "needs-attention";
 
 export type RefundReason =
   | "customer-cancellation"
@@ -74,6 +76,12 @@ export interface RefundDoc {
   lastError?: string | null;
   /** Times the refund was sent to the provider (a retry first checks what the provider already holds). */
   attempts?: number;
+  /** Earliest time the sweeper tries again (backoff after a failed attempt). */
+  nextAttemptAt?: Timestamp | null;
+  /** Times an admin re-sent it; > 0 changes the provider idempotency key (`<id>-r<n>`). */
+  sendRound?: number;
+  /** Paid outside the provider and recorded by an admin. */
+  settledManually?: { by: string; reference: string; note: string; at: Timestamp } | null;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }

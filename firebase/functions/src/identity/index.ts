@@ -22,3 +22,12 @@ export { reissueOrganizerCode } from "../governance/callables";
 
 // Push delivery for in-app notifications (best-effort; inbox is the truth).
 export { registerPushToken, unregisterPushToken, deliverNotifications, setNotificationPreferences } from "./push";
+
+// Moving an organizer to a new owner: two admins + a 48-hour objection window.
+export {
+  proposeOwnerTransfer_ as proposeOwnerTransfer,
+  approveOwnerTransfer_ as approveOwnerTransfer,
+  cancelOwnerTransfer_ as cancelOwnerTransfer,
+  objectOwnerTransfer_ as objectOwnerTransfer,
+  completeOwnerTransfersJob as completeOwnerTransfers,
+} from "./ownerTransfer";

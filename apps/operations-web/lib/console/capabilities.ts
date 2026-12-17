@@ -76,6 +76,11 @@ export const CALLABLE_CAPABILITY = {
   decideCustomerCharges: "governance.decide",
   setFeeWaiver: "governance.decide",
   decideTripRefund: "governance.decide",
+  recoverRefund: "governance.decide",
+  decideDispute: "governance.decide",
+  proposeOwnerTransfer: "governance.decide",
+  approveOwnerTransfer: "governance.decide",
+  cancelOwnerTransfer: "governance.decide",
   /** Platform Owner only (the server checks roleId): payout tax rates and the bank file with full account details. */
   setPayoutTaxes: "payouts.reveal",
   buildPayoutFile: "payouts.reveal",

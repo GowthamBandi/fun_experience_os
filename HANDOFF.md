@@ -24,6 +24,14 @@ stay on purpose. Details in the app repo's `HANDOFF.md`.
 - Console uses the new Chozo logo (`apps/operations-web/public/brand/chozo-mark.png`, `app/icon.png`).
 Deploy: functions `resetOperatorAuthenticator`, `exportMyData` with the app build that calls them.
 
+## Operations (17 Dec 2026, branch `claude/operations`, stacked on `claude/door-reliability`)
+
+Money that goes wrong after the fact now has a way out. Refunds retry with growing gaps for about a day (8 tries), then wait for an admin ("Refunds that need you" on the Refunds page: re-send, or record as paid another way). Chargebacks keep the tickets, hold that booking's payout and open a case; a lost one is recovered from the organizer, cancelled too, or absorbed by Chozo. A 15-minute check settles payments whose webhook never came; a daily check reports seat counters that drifted. Follower and waitlist notices and the trip balance sweep no longer stop at 5,000 / 500 / 300. An organizer can be moved to a new owner (lost phone, sale): one admin proposes with how identity was checked, a different admin approves, the old owner has 48 hours to object (Team tab of the organizer). Details: `docs/API_CONTRACT.md` → "Money recovery and owner moves".
+
+Safety nets: a weekly login-accounts backup (`runAuthBackup` → `backups/auth/`), 34 alert policies (new: every scheduled job's absence, payment failure rate, admin-action bursts, SMS volume, rules denials, stuck refunds, chargebacks, stuck payments, seat drift), logs kept 365 days, and `scripts/check-operations.sh <env>` (read-only) to confirm backups, alerts, retention and secrets are really on. `deploy-backend.sh` now refuses an unpushed commit or one without green CI, production only from `main`, and has `--only` for partial staging deploys. `PAYOUT_ENCRYPTION_KEY` is created by provisioning and needs an offline copy (`docs/runbooks/BACKUP_AND_RECOVERY.md`). npm advisories left: `docs/runbooks/DEPENDENCY_ADVISORIES.md`.
+
+Deploy (when approved): all functions (new callables `recoverRefund`, `decideDispute`, owner-move ×4; new schedules `checkStuckPayments`, `checkOccupancyDrift`, `completeOwnerTransfers`, `runAuthBackup`), `firestore.rules` and indexes (payments / tripPayments status+createdAt, paymentDisputes), then rerun `create-log-metrics.sh` and `create-alert-policies.sh`, switch on Data Access audit logs (DATA_WRITE) for Identity Toolkit, add the dispute events to the Razorpay webhook, and run `check-operations.sh`.
+
 ## Marketplace trust (16 Dec 2026, branch `claude/marketplace-trust`)
 
 Organizer status now matters everywhere: **paused** = runs existing bookings, sells and lists nothing new; **blocked** = no team action, Chozo cancels and refunds from the console. Bookings keep the refund terms they were sold with; booked trip dates can't move; seats, new dates' prices and event capacity stay within what was approved (bigger changes go to review). Listing photos must be in our own bucket and are write-once. Staff invites die with their sender's access. Gender is set once. Rejected organizer applicants are remembered for 12 months by a peppered phone hash. Payout account changes notify the owner and flag the verifier; the payout key can be rotated. Details: `docs/API_CONTRACT.md` → "Organizer status and approved terms".
@@ -149,8 +157,10 @@ Console is **not hosted** yet (needs Firebase App Hosting + GitHub connection + 
 key: owner step).
 
 Deploy rules of thumb:
-- `scripts/deploy-backend.sh` refuses while Razorpay secrets are missing, so deploy selectively:
-  `npx firebase deploy --project staging --only functions:<name>,firestore:rules,firestore:indexes`.
+- Always deploy through `scripts/deploy-backend.sh` (clean tree, pushed commit, CI green on that commit, secrets present; production only from `main`). Never call `firebase deploy` directly. While staging has no Razorpay secrets, deploy part of it with
+  `scripts/deploy-backend.sh staging --only functions:<name>,firestore:rules,firestore:indexes` (same checks).
+- A failing test is fixed or the CI run is re-run; there is no accepted-flaky exception.
+- After a deploy, `scripts/check-operations.sh <env>` confirms backups, alerts and secrets are really on.
 - Functions with a retry policy (Firestore triggers) need `--force` the first time (Firebase asks you
   to acknowledge retries). With `--only`, `--force` touches only the listed functions.
 - Secret `PAYOUT_ENCRYPTION_KEY` (staging) encrypts organizer bank/UPI details: **never rotate it

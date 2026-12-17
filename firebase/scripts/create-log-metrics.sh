@@ -2,28 +2,35 @@
 # Creates (or updates) the log-based metrics described in
 # docs/runbooks/OBSERVABILITY.md. Idempotent: re-running updates filters.
 #
-#   usage: firebase/scripts/create-log-metrics.sh <gcp-project-id>
+#   usage: firebase/scripts/create-log-metrics.sh <gcp-project-id> [log-retention-days]
+#
+# Also sets how long logs are kept (the _Default bucket; default 365 days,
+# was Google's 30) so an incident can be investigated months later.
 #
 # Needs gcloud authenticated as someone with roles/logging.configWriter.
 # Alert policies on these metrics are created afterwards (see the runbook);
 # this script only defines the metrics.
 set -euo pipefail
 
-PROJECT="${1:?usage: $0 <gcp-project-id>}"
+PROJECT="${1:?usage: $0 <gcp-project-id> [log-retention-days]}"
+RETENTION_DAYS="${2:-365}"
 case "$PROJECT" in demo-*) echo "refusing demo project $PROJECT" >&2; exit 1 ;; esac
 
 BASE='resource.type="cloud_function"'
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# metric <name> <description> <filter> [label=jsonPath ...]
-metric() {
-  local name="$1" desc="$2" filter="$3"; shift 3
+# metric <name> <description> <filter> [label=jsonPath ...]   (Cloud Functions logs)
+metric() { local n="$1" d="$2" f="$3"; shift 3; metric_on "$BASE AND $f" "$n" "$d" "$@"; }
+
+# metric_on <full filter> <name> <description> [label=jsonPath ...]
+metric_on() {
+  local full="$1" name="$2" desc="$3"; shift 3
   local file="$TMP/$name.yaml"
   {
     echo "name: $name"
     echo "description: \"$desc\""
-    echo "filter: '$BASE AND $filter'"
+    echo "filter: '$full'"
     echo "metricDescriptor:"
     echo "  metricKind: DELTA"
     echo "  valueType: INT64"
@@ -70,4 +77,25 @@ metric booking_capacity_exhausted "SOLD_OUT / VENUE_FULL refusals (oversell atte
 metric push_send_failed "FCM push failures" \
   'jsonPayload.event="push.send-failed"'
 
-echo "done. Now create the alert policies listed in docs/runbooks/OBSERVABILITY.md §3."
+metric payment_captured "Razorpay payment captured (webhook)" \
+  'jsonPayload.event="payment.captured"' method=jsonPayload.method
+metric payment_failed "Razorpay payment failed (webhook)" \
+  'jsonPayload.event="payment.failed"' method=jsonPayload.method
+metric privileged_actions "Admin console actions (any platform operator audit event)" \
+  'jsonPayload.event="audit.privileged"' action=jsonPayload.action
+metric refund_needs_attention "Refund gave up after its retries; an admin must re-send or settle it" \
+  'jsonPayload.event="refund.needs-attention"'
+metric payment_disputed "Customer disputed a payment with their bank (chargeback)" \
+  'jsonPayload.event="payment.disputed"'
+metric payment_stuck "Customer paid but the booking is still not confirmed" \
+  'jsonPayload.event="payment.stuck"'
+metric occupancy_drift "Seat counters disagree with the bookings" \
+  'jsonPayload.event="occupancy.drift"'
+# Phone sign-in SMS sent by Firebase Auth. Needs Data Access audit logs for
+# identitytoolkit.googleapis.com (DATA_WRITE) switched on; check-operations.sh checks it.
+metric_on 'protoPayload.serviceName="identitytoolkit.googleapis.com" AND protoPayload.methodName:"SendVerificationCode"' \
+  sms_sent "Phone sign-in SMS sent (Firebase Auth)"
+
+echo "Keeping logs $RETENTION_DAYS days…"
+gcloud logging buckets update _Default --location=global --retention-days="$RETENTION_DAYS" --project="$PROJECT" >/dev/null
+echo "done. Now create the alert policies: firebase/scripts/create-alert-policies.sh $PROJECT <channel-id>"

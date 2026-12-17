@@ -473,7 +473,7 @@ service cloud.firestore {
     match /{collection}/{id} {
       allow read: if isAdmin() && collection in [
         'commercialAgreements', 'riskAlerts', 'refundCases', 'settlementControls',
-        'policyVersions', 'customers'
+        'policyVersions', 'customers', 'paymentDisputes', 'ownershipTransfers'
       ];
       allow write: if false;
     }

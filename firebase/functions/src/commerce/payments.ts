@@ -584,7 +584,7 @@ export async function markPaymentFailed(paymentId: string, providerPaymentId: st
       recipientUid: p.customerUid,
       kind: "payment-failed",
       title: "Payment didn't go through",
-      body: "No money was taken. Your spots are held for a few more minutes — try paying again.",
+      body: "If money left your account, your bank returns it automatically. Your spots are held for a few more minutes — try paying again.",
       dedupeKey: providerPaymentId || paymentId,
       link: { type: "booking", id: p.bookingId },
     });

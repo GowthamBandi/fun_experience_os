@@ -4,13 +4,15 @@
  *  - 400 when `X-Razorpay-Signature` is not HMAC_SHA256(webhook_secret, rawBody).
  *  - Deduplicated by `x-razorpay-event-id` into `paymentEvents/{id}`; a
  *    duplicate always answers 200 and changes nothing.
- *  - Handles payment.captured, payment.failed, refund.processed, refund.failed.
+ *  - Handles payment.captured, payment.failed, refund.processed, refund.failed,
+ *    and payment.dispute.* (chargebacks, commerce/disputes.ts).
  *  - Answers 500 on an internal failure so Razorpay retries (every handler is
  *    idempotent, so a retry is always safe).
  */
 
 import { createHash } from "node:crypto";
-import { logError, logWarn } from "../platform/log";
+import { logError, logInfo, logWarn } from "../platform/log";
+import { handleDisputeEvent, isDisputeEvent, type DisputeEntity } from "./disputes";
 import { db, serverNow } from "../platform/firestore";
 import { C } from "./config";
 import { verifyWebhookSignature } from "./provider";
@@ -95,8 +97,16 @@ export async function handleRazorpayWebhook(req: WebhookRequest, res: WebhookRes
 }
 
 async function dispatch(body: { event?: string; payload?: Record<string, { entity?: Entity }> }): Promise<string> {
+  if (isDisputeEvent(body.event)) {
+    const dispute = body.payload?.dispute?.entity;
+    return dispute ? handleDisputeEvent(body.event!, dispute as DisputeEntity) : "ignored:no-entity";
+  }
   const payment = body.payload?.payment?.entity;
   const refund = body.payload?.refund?.entity;
+  // Counted for the payment failure-rate alert (create-log-metrics.sh).
+  if (body.event === "payment.captured" || body.event === "payment.failed") {
+    logInfo({ event: body.event, method: typeof payment?.method === "string" ? payment.method : null });
+  }
   switch (body.event) {
     case "payment.captured": {
       if (!payment) return "ignored:no-entity";
@@ -143,7 +153,7 @@ async function dispatch(body: { event?: string; payload?: Record<string, { entit
       if (!refundId) {
         const tripRefundId = await resolveTripRefundId(refund);
         if (!tripRefundId) return "ignored:unknown-refund";
-        return `trip:${await completeTripRefund(tripRefundId, body.event === "refund.processed" ? "processed" : "failed")}`;
+        return `trip:${await completeTripRefund(tripRefundId, body.event === "refund.processed" ? "processed" : "failed", typeof refund.id === "string" ? refund.id : null)}`;
       }
       return completeRefundFromProvider(
         refundId,

@@ -141,6 +141,9 @@ describe("blocking an organizer", () => {
 
 describe("app config (min build, maintenance)", () => {
   test("admins set it with a reason and it's audited; others can't", async () => {
+    // Put the config back afterwards: other suites share the emulator.
+    const before = (await db().doc("appConfig/mobile").get()).data();
+    try {
     expect(await callCode(setAppConfig, { minBuild: 5, maintenance: false, reason: "Force update" }, phoneCtx(uniq("cust")))).toBe("NOT_PERMITTED");
     expect(await callCode(setAppConfig, { minBuild: -1, reason: "Bad" }, adminCtx("admin-a"))).toBe("INVALID_INPUT");
     const r = await call(setAppConfig, { minBuild: 7, maintenance: true, maintenanceMessage: "Back at 6 pm.", reason: "DB upgrade" }, adminCtx("admin-a"));
@@ -148,6 +151,10 @@ describe("app config (min build, maintenance)", () => {
     expect((await db().doc("appConfig/mobile").get()).data()).toMatchObject({ minBuild: 7, maintenance: true });
     const audits = await db().collection("auditEvents").where("action", "==", "platform.app-config-set").get();
     expect(audits.size).toBeGreaterThan(0);
+    } finally {
+      if (before) await db().doc("appConfig/mobile").set(before);
+      else await db().doc("appConfig/mobile").delete();
+    }
   });
 });
 

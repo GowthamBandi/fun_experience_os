@@ -9,6 +9,7 @@ import { requireCustomerAction, requirePhoneUser } from "../platform/actors";
 import { consumeLimit } from "../platform/rateLimit";
 import { DomainError } from "../platform/errors";
 import { COLLECTIONS, db, serverNow } from "../platform/firestore";
+import { allDocs } from "../platform/paging";
 import { notify } from "../platform/notify";
 import { logInfo } from "../platform/log";
 import { bool } from "./common";
@@ -42,11 +43,11 @@ export const setFollow = callable(async (data, context) => {
 export async function notifyFollowers(eventId: string, ev: Record<string, unknown>): Promise<number> {
   const orgId = String(ev.orgId ?? "");
   if (!orgId) return 0;
-  const snap = await db().collection("follows").where("orgId", "==", orgId).limit(5000).get();
+  const followers = await allDocs(db().collection("follows").where("orgId", "==", orgId));
   let sent = 0;
-  for (let i = 0; i < snap.docs.length; i += 400) {
+  for (let i = 0; i < followers.length; i += 400) {
     const batch = db().batch();
-    for (const f of snap.docs.slice(i, i + 400)) {
+    for (const f of followers.slice(i, i + 400)) {
       notify(batch, {
         recipientUid: String(f.data().uid),
         kind: "followed-new-event",
@@ -64,7 +65,7 @@ export async function notifyFollowers(eventId: string, ev: Record<string, unknow
 
 export const onEventPublishedNotifyFollowers = functions
   .region("asia-south1")
-  .runWith({ failurePolicy: true, timeoutSeconds: 120 })
+  .runWith({ failurePolicy: true, timeoutSeconds: 540 })
   .firestore.document(`${COLLECTIONS.events}/{eventId}`)
   .onUpdate(async (change, context) => {
     const before = change.before.data();

@@ -1,5 +1,6 @@
 import type { Transaction, WriteBatch } from "firebase-admin/firestore";
 import { auditRef, serverNow } from "./firestore";
+import { logInfo } from "./log";
 
 export interface AuditRecord {
   action: string;
@@ -33,6 +34,11 @@ export function writeAudit(writer: Transaction | WriteBatch, record: AuditRecord
     at: serverNow(),
     schemaVersion: 2,
   };
+  // Every platform-operator action is also a log line, for the privileged
+  // actions alert (create-log-metrics.sh). A retried transaction can log twice.
+  if (record.actorRole.startsWith("platform:")) {
+    logInfo({ event: "audit.privileged", action: record.action, actorUid: record.actorUid, resourceType: record.resourceType });
+  }
   if ("getAll" in writer) {
     (writer as Transaction).create(ref, doc);
   } else {

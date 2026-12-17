@@ -35,6 +35,7 @@ import { categoryEmoji, countFull } from "@/lib/overview";
 import { EventsTab, ExperiencesTab, MoneyTab, TeamTab, TimelineTab, docRow } from "./OrganizerTabs";
 import { PayoutAccountCard } from "@/components/money/PayoutAccountCard";
 import { OrganizerActions } from "./OrganizerActions";
+import { OwnerTransferCard } from "./OwnerTransferCard";
 
 type TabId = "events" | "experiences" | "money" | "team" | "timeline";
 const TAB_IDS: TabId[] = ["events", "experiences", "money", "team", "timeline"];
@@ -270,7 +271,12 @@ function View({ orgId, onRetry }: { orgId: string; onRetry: () => void }) {
             <MoneyTab agreements={agreements} commercials={commercials} settlements={settlements} eventTitles={eventTitles} />
           </div>
         ) : null}
-        {tab === "team" ? <TeamTab q={{ ...members, rows: memberRows }} names={names} /> : null}
+        {tab === "team" ? (
+          <div className="flex flex-col gap-5">
+            <OwnerTransferCard orgId={orgId} ownerUid={typeof org.data?.ownerUid === "string" ? org.data.ownerUid : null} />
+            <TeamTab q={{ ...members, rows: memberRows }} names={names} />
+          </div>
+        ) : null}
         {tab === "timeline" ? (
           <TimelineTab
             items={timeline}

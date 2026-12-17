@@ -30,6 +30,7 @@ import { captureLines, commissionFor, postLedger, refundLines, refundSplit, type
 import { getPaymentProvider, verifyPaymentSignature } from "../commerce/provider";
 import { claimAllows, providerPaymentRef, raiseRiskAlert, writeClaim } from "../commerce/shared";
 import { requireProviderCapture } from "../commerce/payments";
+import { nextRetry, providerRefundKey } from "../commerce/refundRetry";
 import {
   BALANCE_DUE_DAYS, DAY_MS, DIETS, MAX_TRAVELLERS_PER_BOOKING, TRAVELLER_GENDERS,
   contentOf, daysUntil, depositPerPerson, quoteTrip, refundPercent, tripReference, withCharges, type RefundPreset, type TripQuote,
@@ -126,7 +127,8 @@ export interface TripRefundDoc {
   chargesMinor?: number;
   currency: string;
   /** under-review: a duplicate capture held for an admin; never sent automatically. */
-  status: "under-review" | "approved" | "processing" | "completed" | "failed" | "rejected";
+  /** needs-attention: gave up after REFUND_MAX_ATTEMPTS; an admin re-sends or settles it (commerce/refundRetry.ts). */
+  status: "under-review" | "approved" | "processing" | "completed" | "failed" | "rejected" | "needs-attention";
   /** Admins who approved an under-review refund (two different ones above ₹10,000). */
   approvals?: string[];
   decidedBy?: string | null;
@@ -137,6 +139,11 @@ export interface TripRefundDoc {
   lastError: string | null;
   /** Times the refund was sent to the provider (a retry first checks what the provider already holds). */
   attempts?: number;
+  /** Earliest time the sweeper tries again. */
+  nextAttemptAt?: Timestamp | null;
+  /** Times an admin re-sent it (changes the provider idempotency key). */
+  sendRound?: number;
+  settledManually?: { by: string; reference: string; note: string; at: Timestamp } | null;
   /** False only for refunds of money that never entered the ledger (duplicate captures). */
   ledgerPosted: boolean;
   createdAt: Timestamp;
@@ -916,31 +923,32 @@ export async function executeTripRefund(refundId: string): Promise<TripRefundDoc
   if (!snap.exists) return null;
   const r = snap.data() as TripRefundDoc;
   if (r.status !== "approved" || r.providerRefundId) return r.status;
+  const attempt = (r.attempts ?? 0) + 1;
   if (!r.providerPaymentId) {
-    await tripRefundRef(refundId).update({ lastError: "no-provider-payment", updatedAt: serverNow() });
-    return "approved";
+    await tripRefundRef(refundId).update({ attempts: attempt });
+    return tripAttemptFailed(r, attempt, "no-provider-payment");
   }
   // Any earlier attempt may have reached the provider without a reply:
   // count this one first, and on a retry adopt what the provider already
-  // made instead of refunding again.
-  const attemptedBefore = (r.attempts ?? 0) > 0 || !!r.lastError;
-  await tripRefundRef(refundId).update({ attempts: (r.attempts ?? 0) + 1 });
+  // made instead of refunding again (never one it already failed).
+  const attemptedBefore = (r.attempts ?? 0) > 0 || !!r.lastError || (r.sendRound ?? 0) > 0;
+  await tripRefundRef(refundId).update({ attempts: attempt });
   try {
     const provider = getPaymentProvider();
     const made = attemptedBefore
-      ? (await provider.listRefunds(r.providerPaymentId)).find((x) => x.notes.tripRefundId === refundId)
+      ? (await provider.listRefunds(r.providerPaymentId)).find((x) => x.notes.tripRefundId === refundId && x.status !== "failed")
       : undefined;
     const out = made ?? await provider.refund({
       providerPaymentId: r.providerPaymentId,
       amountMinor: r.amountMinor,
-      refundId,
+      refundId: providerRefundKey(refundId, r.sendRound),
       notes: { kind: "trip", tripRefundId: refundId, tripBookingId: r.bookingId },
     });
     const status = out.status === "processed" ? "completed" : out.status === "failed" ? "failed" : "processing";
     await db().runTransaction(async (tx) => {
       const cur = await tx.get(tripRefundRef(refundId));
       if (!cur.exists || cur.data()!.status !== "approved") return;
-      tx.update(tripRefundRef(refundId), { status, providerRefundId: out.providerRefundId, lastError: null, updatedAt: serverNow() });
+      tx.update(tripRefundRef(refundId), { status, providerRefundId: out.providerRefundId, lastError: null, nextAttemptAt: null, updatedAt: serverNow() });
       writeAudit(tx, {
         action: "trips.refund-sent-to-provider", actorUid: "system", actorRole: "system", resourceType: "tripRefund",
         resourceId: refundId, orgId: r.orgId, after: { status, amountMinor: r.amountMinor }, source: "system",
@@ -949,21 +957,52 @@ export async function executeTripRefund(refundId: string): Promise<TripRefundDoc
     return status;
   } catch (e) {
     const message = String((e as Error)?.message ?? e).slice(0, 300);
-    await tripRefundRef(refundId).update({ lastError: message, updatedAt: serverNow() });
     logError({ event: "refund.provider-error", refundId, orgId: r.orgId, amountMinor: r.amountMinor, error: message });
-    return "approved";
+    return tripAttemptFailed(r, attempt, message);
   }
 }
 
+/** Backoff, or after the last attempt park it as needs-attention (see commerce/refundRetry.ts). */
+async function tripAttemptFailed(r: TripRefundDoc, attempt: number, message: string): Promise<TripRefundDoc["status"]> {
+  const retry = nextRetry(attempt, Date.now());
+  return db().runTransaction(async (tx) => {
+    const s = await tx.get(tripRefundRef(r.id));
+    const cur = s.data() as TripRefundDoc | undefined;
+    if (!cur || cur.status !== "approved") return cur?.status ?? "approved";
+    if (retry) {
+      tx.update(tripRefundRef(r.id), { lastError: message, nextAttemptAt: Timestamp.fromMillis(retry), updatedAt: serverNow() });
+      return "approved";
+    }
+    tx.update(tripRefundRef(r.id), { status: "needs-attention", lastError: message, nextAttemptAt: null, updatedAt: serverNow() });
+    raiseRiskAlert(tx, `refund-needs-attention_${r.id}`, {
+      kind: "refund-needs-attention", severity: "high", orgId: r.orgId,
+      summary: `A trip refund could not be sent after ${attempt} tries. Re-send it or settle it by hand.`,
+      detail: { tripRefundId: r.id, amountMinor: r.amountMinor, tripBookingId: r.bookingId, lastError: message },
+    });
+    writeAudit(tx, {
+      action: "trips.refund-needs-attention", actorUid: "system", actorRole: "system", resourceType: "tripRefund",
+      resourceId: r.id, orgId: r.orgId, after: { attempts: attempt, lastError: message }, source: "scheduler",
+    });
+    logError({ event: "refund.needs-attention", refundId: r.id, orgId: r.orgId, amountMinor: r.amountMinor });
+    return "needs-attention";
+  });
+}
+
 /** `refund.processed` / `refund.failed` for a trip refund. Idempotent. */
-export async function completeTripRefund(refundId: string, outcome: "processed" | "failed"): Promise<"completed" | "failed" | "ignored"> {
+export async function completeTripRefund(
+  refundId: string,
+  outcome: "processed" | "failed",
+  providerRefundId: string | null = null
+): Promise<"completed" | "failed" | "ignored"> {
   return db().runTransaction(async (tx) => {
     const s = await tx.get(tripRefundRef(refundId));
     if (!s.exists) return "ignored";
     const r = s.data() as TripRefundDoc;
-    if (r.status !== "approved" && r.status !== "processing") return "ignored";
+    if (r.status !== "approved" && r.status !== "processing" && r.status !== "needs-attention") return "ignored";
+    // A late message about an earlier provider refund that an admin has since replaced.
+    if (r.providerRefundId && providerRefundId && r.providerRefundId !== providerRefundId) return "ignored";
     const status = outcome === "processed" ? "completed" : "failed";
-    tx.update(tripRefundRef(refundId), { status, updatedAt: serverNow() });
+    tx.update(tripRefundRef(refundId), { status, nextAttemptAt: null, providerRefundId: r.providerRefundId ?? providerRefundId, updatedAt: serverNow() });
     if (status === "completed") {
       notify(tx, {
         recipientUid: r.customerUid, kind: "refund-update", title: "Refund sent",
@@ -1089,9 +1128,16 @@ export async function releaseExpiredTripHolds(limit = 200): Promise<{ released: 
     });
     if (did) released++;
   }
-  const stuck = await db().collection(T.tripRefunds).where("status", "==", "approved").limit(50).get();
-  for (const r of stuck.docs) await executeTripRefund(r.id);
-  return { released, refundsRetried: stuck.size };
+  // Approved refunds whose provider call failed, once their backoff is over.
+  // needs-attention ones have left this query, so they never block newer ones.
+  const nowMs = Date.now();
+  const stuck = (await db().collection(T.tripRefunds).where("status", "==", "approved").limit(200).get()).docs
+    .map((d) => d.data() as TripRefundDoc)
+    .filter((r) => !r.providerRefundId && (!r.nextAttemptAt || r.nextAttemptAt.toMillis() <= nowMs))
+    .sort((a, b) => (a.updatedAt?.toMillis?.() ?? 0) - (b.updatedAt?.toMillis?.() ?? 0))
+    .slice(0, 50);
+  for (const r of stuck) await executeTripRefund(r.id);
+  return { released, refundsRetried: stuck.length };
 }
 
 /**

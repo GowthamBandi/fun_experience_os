@@ -26,6 +26,7 @@ import { DomainError, notFound, precondition } from "../platform/errors";
 import { writeAudit } from "../platform/audit";
 import { notify } from "../platform/notify";
 import type { EventDoc } from "../bookings/reserveSeat";
+import { disputeHeldBookings } from "./disputes";
 import { T } from "../trips/refs";
 import { requireVerifiedPayoutAccount } from "./payoutAccounts";
 import { C, CURRENCY, SETTLEMENT_DUAL_CONTROL_MINOR } from "./config";
@@ -184,7 +185,8 @@ export async function buildSettlement(
     .where("orgId", "==", input.orgId)
     .where("status", "in", ["requested", "under-review"])
     .get();
-  const disputed = new Set(openRefunds.docs.map((d) => String(d.data().bookingId ?? "")));
+  // So does one a customer disputed with their bank (commerce/disputes.ts).
+  const disputed = new Set([...openRefunds.docs.map((d) => String(d.data().bookingId ?? "")), ...(await disputeHeldBookings(input.orgId))]);
   const isDisputed = (d: FirebaseFirestore.QueryDocumentSnapshot) => !!entry(d).bookingId && disputed.has(entry(d).bookingId!);
   // Earnings: credits up to periodEnd. A refund debit belongs with its
   // booking's earnings whenever it was made: it goes in with

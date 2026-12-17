@@ -33,6 +33,7 @@ import {
 import { useGovernanceCollection } from "@/lib/use-governance";
 import { useSearchParamSetter, useTabParam } from "@/lib/use-search-param";
 import { TripRefundsReview } from "./TripRefundsReview";
+import { DisputesReview, StuckRefundsReview } from "./MoneyRecovery";
 import { Age, DecisionSheet, Field, Fields, Gone, Note, OrgLink, SectionTitle, When, useOrgNames, type DecisionSpec } from "./MoneyBits";
 
 const TAB_IDS = REFUND_TABS.map((t) => t.id);
@@ -128,6 +129,8 @@ function Refunds() {
         subtitle="Organizer-requested and out-of-policy refunds wait here for a platform decision. Organizers never approve refunds. Above ₹10,000 two different admins must approve (dual control)."
       />
 
+      <StuckRefundsReview />
+      <DisputesReview />
       <TripRefundsReview />
 
       {ready && waiting > 0 ? (

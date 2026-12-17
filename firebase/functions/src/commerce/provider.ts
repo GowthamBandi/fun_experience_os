@@ -66,6 +66,8 @@ export interface PaymentProvider {
   fetchPayment(providerPaymentId: string): Promise<ProviderPayment | null>;
   /** Refunds the provider already holds for a payment. */
   listRefunds(providerPaymentId: string): Promise<ProviderRefundRecord[]>;
+  /** Payments the provider holds for an order (any status). */
+  listOrderPayments(providerOrderId: string): Promise<ProviderPayment[]>;
 }
 
 /* ------------------------------------------------------------ signatures */
@@ -185,6 +187,15 @@ export class RazorpayProvider implements PaymentProvider {
     return p && { providerPaymentId: p.id, status: p.status, orderId: p.order_id ?? null, amountMinor: Number(p.amount), currency: String(p.currency) };
   }
 
+  async listOrderPayments(providerOrderId: string): Promise<ProviderPayment[]> {
+    const out = await this.get<{ items?: Array<{ id: string; status: string; order_id: string | null; amount: number; currency: string }> }>(
+      `/orders/${encodeURIComponent(providerOrderId)}/payments`
+    );
+    return (out?.items ?? []).map((p) => ({
+      providerPaymentId: p.id, status: p.status, orderId: p.order_id ?? null, amountMinor: Number(p.amount), currency: String(p.currency),
+    }));
+  }
+
   async listRefunds(providerPaymentId: string): Promise<ProviderRefundRecord[]> {
     const out = await this.get<{ items?: Array<{ id: string; amount: number; status: string; notes?: Record<string, string> | [] }> }>(
       `/payments/${encodeURIComponent(providerPaymentId)}/refunds?count=100`
@@ -272,6 +283,11 @@ export class EmulatorProvider implements PaymentProvider {
     this.maybeFail();
     const p = this.payments.get(providerPaymentId);
     return p ? { ...p } : null;
+  }
+
+  async listOrderPayments(providerOrderId: string): Promise<ProviderPayment[]> {
+    this.maybeFail();
+    return [...this.payments.values()].filter((p) => p.orderId === providerOrderId).map((p) => ({ ...p }));
   }
 
   async listRefunds(providerPaymentId: string): Promise<ProviderRefundRecord[]> {

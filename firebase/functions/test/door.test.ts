@@ -6,7 +6,7 @@ import {
   adminCtx, book, call, callCode, commerce, db, getDoc, newCustomer, phoneCtx, rid, seedMembership, uniq, world,
 } from "./commerce-helpers";
 import { passKey, rotatingMac, rotatingPayload, ticketPayload, PASS_STEP_SECONDS } from "../src/commerce/tickets";
-import { ROTATING_PASS_REQUIRED_FROM_BUILD } from "../src/commerce/scan";
+import { ROTATING_PASS_REQUIRED_FROM_BUILD, setFixedCodesAcceptedForTests } from "../src/commerce/scan";
 import { APP_CONFIG_DOC, forgetAppConfig, setAppGateEnforcedForTests } from "../src/platform/appGate";
 import { quoteTrip } from "../src/trips/model";
 
@@ -31,6 +31,7 @@ async function withAppConfig(cfg: Record<string, unknown>, body: () => Promise<v
   const before = (await ref.get()).data();
   await ref.set(cfg);
   forgetAppConfig();
+  setFixedCodesAcceptedForTests(null);
   try {
     await body();
   } finally {

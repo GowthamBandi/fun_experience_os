@@ -1,6 +1,6 @@
 # Backup and recovery
 
-**Status:** prepared, **not active**. Nothing is backed up until the owner runs `scripts/enable-backups.sh` against a real project (see `HUMAN_FINAL_ACTIVATION_CHECKLIST.md`).
+**Status:** prepared, **not active**. Nothing is backed up until the owner runs `scripts/enable-backups.sh` against a real project (see `HUMAN_FINAL_ACTIVATION_CHECKLIST.md`). `scripts/check-operations.sh <env>` (read-only) confirms what is really on, and `deploy-backend.sh` reminds you to run it after each deploy.
 
 ## What is protected, and how
 
@@ -10,7 +10,9 @@
 | Firestore (all collections) | Scheduled daily backups | production 14 weeks, staging 2 weeks | ≤ 24 hours |
 | Cloud Storage (KYC documents, evidence) | Object versioning + soft delete (bucket settings) | 30 days of non-current versions | last write |
 | Money movement | Razorpay is the system of record; `payments`, `refunds` and `ledgerEntries` are reconciled against its reports | Razorpay retention | — |
+| Login accounts (Firebase Auth) | `runAuthBackup` (weekly) writes every account to `backups/auth/<date>.jsonl.gz` in the default bucket (clients can't read `backups/`) | 90 days | ≤ 7 days |
 | Secrets | Secret Manager keeps prior versions | until destroyed | pin a previous version |
+| `PAYOUT_ENCRYPTION_KEY` | Secret Manager **plus an offline copy** (below): losing it makes every stored bank detail unreadable | forever | — |
 | Code, rules, indexes | Git; deploys only from committed trees (`scripts/deploy-backend.sh`) | forever | any commit |
 
 `auditEvents` and `ledgerEntries` are append-only by design (rules deny client writes; no service updates or deletes them). A restore never needs to "fix" them. Replay the gap from Razorpay instead (below).
@@ -26,6 +28,19 @@ gcloud storage buckets update gs://<bucket> --versioning --soft-delete-duration=
 ```
 
 The script is idempotent. It enables PITR, creates exactly one daily schedule, and prints the resulting state.
+
+## The payout encryption key (offline copy)
+
+`provision-environment.sh` generates `PAYOUT_ENCRYPTION_KEY` once and never overwrites it. Right after, the owner:
+
+1. Reads it once: `firebase functions:secrets:access PAYOUT_ENCRYPTION_KEY --project <env>`.
+2. Stores it in the company password manager (vault "Chozo production keys", owner + one deputy) **and** on paper in a sealed envelope in the office safe. Never in git, chat or email.
+3. Records the date and the key id (first 8 characters of `currentPayoutKeyId()`, shown on any payout account's `keyId`) here:
+
+| Date | Env | Key id | Stored by |
+| --- | --- | --- | --- |
+
+When rotating (`rewrapPayoutSecrets` re-encrypts with the newest key), keep the old key's copy until the job reports zero accounts on it.
 
 ## Restore procedures
 
@@ -65,9 +80,18 @@ Then either copy the needed documents back as in A, or, for total loss, re-point
 2. For every captured payment with no `payments` doc in `captured` state, re-deliver the Razorpay webhook from the dashboard. `razorpayWebhook` is idempotent per event id, so re-delivery is safe.
 3. Run the ledger balance check: every `txnId` must be balanced, and the per-org `organizer_payable` sum must equal the open settlements plus unsettled entries. Any difference becomes a `riskAlert` for an admin decision. Never edit ledger history; post a correcting entry through an admin decision.
 
+### D. Login accounts (Firebase Auth)
+
+1. Download the latest `gs://<bucket>/backups/auth/<date>.jsonl.gz` (owner account).
+2. Convert to the `firebase auth:import` JSON format (uid, phoneNumber, email, emailVerified, disabled, customClaims as a JSON string) and import into the project: existing uids are kept, missing ones come back with their original uid, so every Firestore record still matches.
+3. Operators set a new password (passwords aren't exported) and re-enrol their authenticator app. Phone users just sign in again.
+
 ## Drills
 
-- **Quarterly:** restore the latest production backup into a scratch database (procedure B), run read checks against it, then delete it.
+- **Quarterly:** restore the latest production backup into a scratch database (procedure B), run read checks against it, then delete it. Also import last week's login backup into the staging project (procedure D). Record each drill below; `check-operations.sh` fails when the last one is over 100 days old.
+
+| Date | Env | What was restored | Result | By |
+| --- | --- | --- | --- | --- |
 - **After every restore:** hold a postmortem within 48 hours, per the incident process in `ENVIRONMENTS_AND_DEPLOYMENT.md` §9.
 
 ## Assumptions

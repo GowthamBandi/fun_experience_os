@@ -55,6 +55,8 @@ beforeEach(async () => {
     await put(`eventCommercials/${EV_A}`, { orgId: ORG, eventId: EV_A, commissionBps: 1_250, commercialAgreementId: "ca-1" });
     await put("paymentEvents/evt_1", { type: "payment.captured" });
     await put("jobRuns/dataRetention_2026-09-30", { job: "dataRetention", status: "completed" });
+    await put("paymentDisputes/disp_1", { orgId: ORG, bookingId: "bk-a", customerUid: "cust-1", status: "open", holdsPayout: true });
+    await put("ownershipTransfers/xfer_1", { orgId: ORG, fromUid: "owner", toUid: "cust-1", status: "waiting" });
     await put("legalHolds/user_cust-1", { subjectType: "user", subjectId: "cust-1", status: "active" });
     await put("rateLimits/reserve_cust-1", { count: 1 });
     await put("bookingLocks/event-a__cust-1", { bookingId: "bk-a", customerUid: "cust-1" });
@@ -208,6 +210,15 @@ describe("server-only stores", () => {
       for (const uid of ["cust-1", "owner", "finance"]) await assertFails(getDoc(doc(phone(uid), p)));
       await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), p)));
       for (const db of [admin(), auditor, phone("cust-1")]) await assertFails(setDoc(doc(db, p), { status: "released" }));
+    }
+  });
+
+  test("chargebacks and owner moves: admins read; the customer, organizer and new owner don't; nobody writes", async () => {
+    for (const p of ["paymentDisputes/disp_1", "ownershipTransfers/xfer_1"]) {
+      await assertSucceeds(getDoc(doc(admin(), p)));
+      for (const uid of ["cust-1", "owner", "finance"]) await assertFails(getDoc(doc(phone(uid), p)));
+      await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), p)));
+      for (const db of [admin(), phone("cust-1"), phone("owner")]) await assertFails(setDoc(doc(db, p), { status: "completed" }));
     }
   });
 

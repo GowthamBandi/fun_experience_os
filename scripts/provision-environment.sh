@@ -55,10 +55,13 @@ has_secret() { firebase functions:secrets:get "$1" --project "$ENV_NAME" >/dev/n
 set_secret_from_stdin() { firebase functions:secrets:set "$1" --project "$ENV_NAME" --data-file=- --force >/dev/null; }
 
 echo "-- 3. Internal secrets"
-for s in CODE_PEPPER TICKET_SIGNING_KEY; do
-  if has_secret "$s"; then echo "exists: $s (left unchanged; rotating it invalidates codes/tickets)"; else
+for s in CODE_PEPPER TICKET_SIGNING_KEY PAYOUT_ENCRYPTION_KEY; do
+  if has_secret "$s"; then echo "exists: $s (left unchanged; rotating it invalidates codes/tickets, or makes stored bank details unreadable)"; else
     openssl rand -base64 48 | tr -d '\n' | set_secret_from_stdin "$s"
     echo "generated: $s"
+    if [[ "$s" == PAYOUT_ENCRYPTION_KEY ]]; then
+      echo "  BACK IT UP NOW (docs/runbooks/BACKUP_AND_RECOVERY.md): without it every stored bank detail is unreadable."
+    fi
   fi
 done
 

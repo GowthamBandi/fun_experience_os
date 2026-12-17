@@ -46,7 +46,14 @@ export type ScanResult =
 export const ROTATING_PASS_REQUIRED_FROM_BUILD = 2;
 
 /** Whether the door still takes fixed (PX1) codes: until the minimum build shows rotating ones. */
+let fixedCodesForTests: boolean | null = null;
+/** Tests only: pin the answer (null = follow appConfig/mobile, as in production). */
+export function setFixedCodesAcceptedForTests(v: boolean | null): void {
+  fixedCodesForTests = v;
+}
+
 export async function fixedCodesAccepted(): Promise<boolean> {
+  if (fixedCodesForTests !== null) return fixedCodesForTests;
   return (await liveAppConfig()).minBuild < ROTATING_PASS_REQUIRED_FROM_BUILD;
 }
 

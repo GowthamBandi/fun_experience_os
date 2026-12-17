@@ -78,20 +78,41 @@ export interface BalanceSweepResult {
   truncated: boolean;
 }
 
-export async function sweepTripBalances(opts: { limit?: number } = {}): Promise<BalanceSweepResult> {
+/**
+ * Walks every confirmed booking departing within the reminder window, page by
+ * page ([limit] per page), until done or [budgetMs] has passed. `truncated`
+ * means it stopped for time; the next hourly run starts from the beginning
+ * again, and already-handled bookings are skipped cheaply (reminders are
+ * recorded on the booking).
+ */
+export async function sweepTripBalances(opts: { limit?: number; budgetMs?: number } = {}): Promise<BalanceSweepResult> {
   const limit = opts.limit ?? 300;
+  const stopAt = Date.now() + (opts.budgetMs ?? 240_000);
   const nowMs = serverNow().toMillis();
   // Due within the reminder lead, or past it: departure ≤ now + 15 d + 3 d.
-  const snap = await db().collection(T.tripBookings)
+  const base = db().collection(T.tripBookings)
     .where("status", "==", "confirmed")
     .where("departureStart", ">", Timestamp.fromMillis(nowMs))
     .where("departureStart", "<=", Timestamp.fromMillis(nowMs + BALANCE_DUE_DAYS * DAY_MS + BALANCE_REMINDER_LEAD_MS))
     .orderBy("departureStart")
-    .limit(limit)
-    .get();
+    .limit(limit);
 
-  const out: BalanceSweepResult = { scanned: snap.size, reminded: 0, cancelled: 0, skippedPaying: 0, truncated: snap.size === limit };
-  for (const doc of snap.docs) {
+  const out: BalanceSweepResult = { scanned: 0, reminded: 0, cancelled: 0, skippedPaying: 0, truncated: false };
+  let cursor: FirebaseFirestore.QueryDocumentSnapshot | null = null;
+  for (;;) {
+    if (Date.now() >= stopAt) { out.truncated = true; break; }
+    const snap: FirebaseFirestore.QuerySnapshot = await (cursor ? base.startAfter(cursor) : base).get();
+    out.scanned += snap.size;
+    await sweepPage(snap.docs, nowMs, out);
+    if (snap.size < limit) break;
+    cursor = snap.docs[snap.docs.length - 1]!;
+  }
+  if (out.reminded || out.cancelled) logInfo({ event: "job.completed", job: "sweepTripBalances", ...out });
+  return out;
+}
+
+async function sweepPage(docs: FirebaseFirestore.QueryDocumentSnapshot[], nowMs: number, out: BalanceSweepResult): Promise<void> {
+  for (const doc of docs) {
     const first = doc.data() as TripBookingDoc;
     if (owed(first) <= 0) continue;
     const stage = balanceStage(first.departureStart.toMillis(), nowMs);
@@ -151,6 +172,4 @@ export async function sweepTripBalances(opts: { limit?: number } = {}): Promise<
       for (const id of result.refundIds) await executeTripRefund(id);
     }
   }
-  if (out.reminded || out.cancelled) logInfo({ event: "job.completed", job: "sweepTripBalances", ...out });
-  return out;
 }

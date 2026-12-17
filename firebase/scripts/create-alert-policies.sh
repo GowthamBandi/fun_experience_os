@@ -29,7 +29,9 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 metric_filter() { # <metric> [extra filter]
-  local f="resource.type=\\\"cloud_function\\\" AND metric.type=\\\"logging.googleapis.com/user/$1\\\""
+  local res="cloud_function"
+  [ "$1" = "sms_sent" ] && res="audited_resource"
+  local f="resource.type=\\\"$res\\\" AND metric.type=\\\"logging.googleapis.com/user/$1\\\""
   [ -n "${2:-}" ] && f="$f AND $2"
   printf '%s' "$f"
 }
@@ -86,10 +88,33 @@ absent() {
   }"
 }
 
+# raw <display> <condition json> <doc>: a policy with a ready-made condition.
+raw() {
+  local display="Experience OS: $1" cond="$2" doc="$3"
+  create "$display" "{
+    \"displayName\": \"$display\",
+    \"documentation\": {\"content\": \"$doc See docs/runbooks/OBSERVABILITY.md.\", \"mimeType\": \"text/markdown\"},
+    \"combiner\": \"OR\",
+    \"conditions\": [$cond],
+    \"notificationChannels\": [\"$CHANNEL_NAME\"],
+    \"alertStrategy\": {\"autoClose\": \"3600s\"}
+  }"
+}
+
 threshold "background job failed"            job_failures                          900  COMPARISON_GT 0   "A background job step failed. SEV-2."
 absent    "holds sweeper not running"        releaseExpiredHolds                   1200
 absent    "event reminders not running"      sendEventReminders                    2700
 absent    "data retention not running"       dataRetention                         93600
+absent    "trip holds sweeper not running"   releaseExpiredTripHolds               1200
+absent    "trip balance sweep not running"   sweepTripBalances                     7800
+absent    "notification jobs not running"    runNotificationJobs                   1200
+absent    "scheduled charges not running"    applyScheduledCharges                 7800
+absent    "settlement cycle not running"     runSettlementCycle                    93600
+absent    "account status expiry not running" expireAccountStatuses                93600
+absent    "login accounts backup not running" authBackup                           691200
+absent    "stuck payment check not running"  checkStuckPayments                    3600
+absent    "seat drift check not running"     checkOccupancyDrift                   93600
+absent    "owner move job not running"       completeOwnerTransfers                7800
 threshold "callable internal errors"         callable_internal_errors              600  COMPARISON_GT 5   "Unexpected callable errors: a bug. Roll back if it started with a deploy."
 threshold "permission denials spike"         security_permission_denied            600  COMPARISON_GT 100 "Probing or a broken client release."
 threshold "rate limiting spike"              security_rate_limited                 600  COMPARISON_GT 50  "Automated abuse or a too-tight limit."
@@ -101,5 +126,35 @@ threshold "refund provider errors"           refund_provider_errors             
 threshold "refund stuck"                     refund_stuck                          3600 COMPARISON_GT 0   "Approved refund with no provider payment id; refund manually."
 threshold "sold-out hammering"               booking_capacity_exhausted            300  COMPARISON_GT 300 "Bot traffic on a sold-out event (informational for popular drops)."
 threshold "push send failures"               push_send_failed                      3600 COMPARISON_GT 100 "FCM/APNs configuration; the inbox still works."
+threshold "admin actions burst"              privileged_actions                    3600 COMPARISON_GT 200 "Unusual volume of console actions: a script, a compromised operator, or a bulk job. Check auditEvents."
+threshold "refund needs attention"           refund_needs_attention                3600 COMPARISON_GT 0   "A refund stopped retrying: re-send or settle it in Money → Refunds. SEV-2."
+threshold "payment disputed"                 payment_disputed                      3600 COMPARISON_GT 0   "A chargeback arrived: the amount is held from the payout; answer it in the Razorpay dashboard."
+threshold "payment stuck after paying"       payment_stuck                         3600 COMPARISON_GT 0   "A customer paid but the booking isn't confirmed. SEV-2."
+threshold "seat count drift"                 occupancy_drift                       86400 COMPARISON_GT 0  "Seat counters disagree with bookings; see the drift report in jobRuns."
+threshold "SMS volume spike"                 sms_sent                              3600 COMPARISON_GT 500 "Many sign-in SMS: SMS pumping (cost) or a login storm. Tighten the SMS region policy."
+threshold "payment failures"                 payment_failed                        1800 COMPARISON_GT 20  "Many failed payments. Check the Razorpay status page and the checkout."
+
+# Failure RATE: over 30 min, more than 30% of payment outcomes failed (and at least 10 outcomes).
+raw "payment failure rate high" "{
+  \"displayName\": \"payment failure ratio > 30%\",
+  \"conditionPrometheusQueryLanguage\": {
+    \"query\": \"(sum(increase(logging_googleapis_com:user_payment_failed[30m])) / (sum(increase(logging_googleapis_com:user_payment_failed[30m])) + sum(increase(logging_googleapis_com:user_payment_captured[30m])))) > 0.3 and (sum(increase(logging_googleapis_com:user_payment_failed[30m])) + sum(increase(logging_googleapis_com:user_payment_captured[30m]))) >= 10\",
+    \"duration\": \"0s\",
+    \"evaluationInterval\": \"300s\"
+  }
+}" "Payments are failing more than usual: Razorpay outage, a bank/UPI issue, or a checkout bug. SEV-2."
+
+# Security rules denials (Firestore's own metric, no log needed).
+raw "rules denial spike" "{
+  \"displayName\": \"Firestore rules DENY > 500 / 10 min\",
+  \"conditionThreshold\": {
+    \"filter\": \"resource.type=\\\"firestore.googleapis.com/Database\\\" AND metric.type=\\\"firestore.googleapis.com/rules/evaluation_count\\\" AND metric.label.result=\\\"DENY\\\"\",
+    \"aggregations\": [{\"alignmentPeriod\": \"600s\", \"perSeriesAligner\": \"ALIGN_SUM\", \"crossSeriesReducer\": \"REDUCE_SUM\"}],
+    \"comparison\": \"COMPARISON_GT\",
+    \"thresholdValue\": 500,
+    \"duration\": \"0s\",
+    \"trigger\": {\"count\": 1}
+  }
+}" "Many reads/writes refused by the security rules: probing, scraping, or a broken app release."
 
 echo "Done. Verify: ${POLICIES[*]} list --project $PROJECT --format='value(displayName)' | grep 'Experience OS'"

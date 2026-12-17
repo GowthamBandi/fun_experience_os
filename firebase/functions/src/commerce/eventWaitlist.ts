@@ -17,6 +17,7 @@ import { callable, docId, obj, requestId } from "../platform/callable";
 import { requireCustomerAction, requirePhoneUser } from "../platform/actors";
 import { DomainError, precondition } from "../platform/errors";
 import { db, Timestamp } from "../platform/firestore";
+import { allDocs } from "../platform/paging";
 import { notify } from "../platform/notify";
 import { logInfo } from "../platform/log";
 import { notFoundHere, runCommand, type Json } from "../catalog/common";
@@ -89,8 +90,8 @@ export async function leaveEventWaitlistCommand(uid: string, data: unknown) {
 export async function notifyEventWaitlist(eventId: string, nowMs = Date.now()): Promise<{ notified: number; cleared: number }> {
   const evSnap = await db().collection("events").doc(eventId).get();
   const ev = evSnap.data();
-  const waiting = await db().collection(EVENT_WAITLIST).where("eventId", "==", eventId).limit(500).get();
-  if (waiting.empty) return { notified: 0, cleared: 0 };
+  const waitingDocs = await allDocs(db().collection(EVENT_WAITLIST).where("eventId", "==", eventId), 500);
+  if (waitingDocs.length === 0) return { notified: 0, cleared: 0 };
   const startsMs = (ev?.startsAt as Timestamp | undefined)?.toMillis() ?? 0;
   const gone = !ev || ["cancelled", "completed", "live"].includes(String(ev.status)) || startsMs <= nowMs;
   const open = eventOpenSpots(ev, nowMs);
@@ -98,15 +99,15 @@ export async function notifyEventWaitlist(eventId: string, nowMs = Date.now()): 
   // People who got in since joining: they're done waiting.
   const booked = new Set<string>();
   if (!gone) {
-    const b = await db().collection("bookings").where("eventId", "==", eventId).where("status", "in", ["held", "confirmed"]).limit(1000).get();
-    for (const d of b.docs) booked.add(String(d.data().customerUid));
+    const b = await allDocs(db().collection("bookings").where("eventId", "==", eventId).where("status", "in", ["held", "confirmed"]));
+    for (const d of b) booked.add(String(d.data().customerUid));
   }
   const title = String(ev?.title ?? "an experience you wanted");
   let notified = 0;
   let cleared = 0;
-  for (let i = 0; i < waiting.docs.length; i += 200) {
+  for (let i = 0; i < waitingDocs.length; i += 200) {
     const batch = db().batch();
-    for (const w of waiting.docs.slice(i, i + 200)) {
+    for (const w of waitingDocs.slice(i, i + 200)) {
       const e = w.data();
       const uid = String(e.uid);
       if (gone || booked.has(uid)) {

@@ -76,7 +76,7 @@ firebase/scripts/create-log-metrics.sh <project-id>
 firebase/scripts/create-alert-policies.sh <project-id> <notification-channel-id>
 ```
 
-The second script creates one policy per row below, named `Experience OS: …`. That includes the three absence alerts for the scheduled jobs.
+The second script creates one policy per row below, named `Experience OS: …`, plus an absence alert for every scheduled job (holds, reminders, retention, trip holds, trip balances, notification jobs, scheduled charges, settlements, account-status expiry, the login-accounts backup, the stuck-payment and seat-drift checks, owner moves): 34 in all. The first script also keeps logs 365 days (\`_Default\` bucket; optional second argument). `scripts/check-operations.sh <env>` confirms all of it, plus backups and secrets.
 
 | Metric | Filter (all also include `resource.type="cloud_function"`) | Alert when | Action |
 | --- | --- | --- | --- |
@@ -93,6 +93,14 @@ The second script creates one policy per row below, named `Experience OS: …`. 
 | `refund_stuck` | `jsonPayload.event="refund.stuck"` | > 0 in 1 h | An approved refund has no provider payment id. It needs a manual refund in the Razorpay dashboard and an admin note. |
 | `booking_capacity_exhausted` (label `fn`) | `jsonPayload.event="booking.capacity-exhausted"` | > 300 in 5 min | A bot is hammering a sold-out event. Per-uid reserve limits apply. For a popular drop this is informational. |
 | `push_send_failed` | `jsonPayload.event="push.send-failed"` | > 100 in 1 h | FCM or APNs configuration. The in-app inbox still works. |
+| `payment_failed` / `payment_captured` (label `method`) | `jsonPayload.event="payment.failed"` / `"payment.captured"` (webhook) | > 20 failures in 30 min; **and** failure ratio > 30% over 30 min with ≥ 10 outcomes | Razorpay or bank/UPI outage, or a checkout bug. Razorpay status page first. **SEV-2.** |
+| `privileged_actions` (label `action`) | `jsonPayload.event="audit.privileged"` (every platform-operator audit event) | > 200 in 1 h | A script, a compromised operator or a bulk job. Read `auditEvents` for the actor. |
+| `refund_needs_attention` | `jsonPayload.event="refund.needs-attention"` | > 0 in 1 h | A refund stopped after 8 tries. Refunds page → "Refunds that need you": re-send, or record it as paid another way. **SEV-2.** |
+| `payment_disputed` | `jsonPayload.event="payment.disputed"` | > 0 in 1 h | A chargeback. Answer it in the Razorpay dashboard; its payout is held. |
+| `payment_stuck` | `jsonPayload.event="payment.stuck"` | > 0 in 1 h | A customer paid and the webhook never came; the check settled it (or failed: see `error`). Check the webhook setup. |
+| `occupancy_drift` | `jsonPayload.event="occupancy.drift"` | > 0 in 24 h | Seat counters disagree with bookings (risk alert has the fields). Find the cause before fixing counters. |
+| `sms_sent` | Data Access audit log of `identitytoolkit.googleapis.com` `SendVerificationCode` (resource `audited_resource`) | > 500 in 1 h | SMS pumping or a login storm: costs money. Tighten the SMS region policy in Firebase Auth. Needs Data Access audit logs (DATA_WRITE) for Identity Toolkit on. |
+| (Firestore's own) `rules/evaluation_count`, `result=DENY` | — | > 500 in 10 min | Probing, scraping or a broken app release. |
 
 Also keep the platform metrics from `ENVIRONMENTS_AND_DEPLOYMENT.md` §7: error rate and p95 latency on `reserveSeat`, `confirmPayment`, `razorpayWebhook` and `scanTicket`.
 

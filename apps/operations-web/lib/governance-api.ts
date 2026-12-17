@@ -289,6 +289,27 @@ export async function decideTripRefund(input: { requestId: string; refundId: str
   return call<{ refundId: string; status: string; approvals: number }>(regional(), "decideTripRefund", input);
 }
 
+/** Re-send a refund that ran out of retries (or failed at Razorpay), or record it as paid by hand. */
+export async function recoverRefund(input: { requestId: string; kind: "event" | "trip"; refundId: string; action: "resend" | "settle"; note: string; reference?: string }) {
+  return call<{ refundId: string; kind: string; status: string }>(regional(), "recoverRefund", input);
+}
+
+/** After a lost chargeback: recover it from the organizer, also cancel the booking, or absorb it. */
+export async function decideDispute(input: { requestId: string; disputeId: string; action: "recover" | "cancel" | "absorb"; note: string }) {
+  return call<{ disputeId: string; action: string; recoveredMinor: number }>(regional(), "decideDispute", input);
+}
+
+/** Moving an organizer to a new owner (two admins, then 48 hours for the old owner to object). */
+export async function proposeOwnerTransfer(input: { requestId: string; orgId: string; toUid: string; identityCheck: string; note: string }) {
+  return call<{ transferId: string; status: string }>(regional(), "proposeOwnerTransfer", input);
+}
+export async function approveOwnerTransfer(input: { requestId: string; transferId: string; note: string }) {
+  return call<{ transferId: string; status: string; effectiveAt: string }>(regional(), "approveOwnerTransfer", input);
+}
+export async function cancelOwnerTransfer(input: { requestId: string; transferId: string; note: string }) {
+  return call<{ transferId: string; status: string }>(regional(), "cancelOwnerTransfer", input);
+}
+
 /** Live list of a small admin-readable collection (e.g. customerCharges). */
 export function subscribeCollection(
   collectionName: string,

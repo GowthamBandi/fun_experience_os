@@ -18,6 +18,7 @@ export {
 export { sendNotification, cancelScheduledNotification, saveTemplate, deleteTemplate } from "./platform/adminNotifications";
 export { setAccountStatus, searchAccounts } from "./platform/accountControls";
 export { runNotificationJobs, expireAccountStatuses } from "./platform/notificationJobs";
+export { runAuthBackup } from "./platform/authBackup";
 
 /** Region of checkHealth: us-central1, where the console and runbook expect it (API_CONTRACT). */
 const HEALTH_REGION = "us-central1";

@@ -22,6 +22,7 @@ import type { PaymentDoc, PaymentStatus, RefundDoc, RefundReason } from "./types
 import { db } from "../platform/firestore";
 import { C } from "./config";
 import { logError, logWarn } from "../platform/log";
+import { nextRetry, providerRefundKey } from "./refundRetry";
 
 /**
  * Posts the ledger reversal for a refund of `amountMinor` against `payment`
@@ -171,17 +172,16 @@ export async function executeRefund(refundId: string): Promise<RefundDoc["status
     const p = await getPayment(r.paymentId, tx);
     // Any earlier attempt may have reached the provider even though we never
     // heard back (timeout, crash): count it before sending.
-    const attemptedBefore = (r.attempts ?? 0) > 0 || !!r.lastError;
+    const attemptedBefore = (r.attempts ?? 0) > 0 || !!r.lastError || (r.sendRound ?? 0) > 0;
     tx.update(refundRef(refundId), { executingUntil: Timestamp.fromMillis(now.toMillis() + LEASE_MS), attempts: (r.attempts ?? 0) + 1 });
-    return { r, providerPaymentId: r.providerPaymentId ?? p?.providerPaymentId ?? null, attemptedBefore };
+    return { r, providerPaymentId: r.providerPaymentId ?? p?.providerPaymentId ?? null, attemptedBefore, attempt: (r.attempts ?? 0) + 1 };
   });
   if (!leased) return (await getRefund(refundId))?.status ?? null;
-  const { r, providerPaymentId, attemptedBefore } = leased;
+  const { r, providerPaymentId, attemptedBefore, attempt } = leased;
 
   if (!providerPaymentId) {
-    await refundRef(refundId).update({ executingUntil: null, lastError: "no-provider-payment", updatedAt: serverNow() });
     logWarn({ event: "refund.stuck", reason: "no-provider-payment", refundId, orgId: r.orgId });
-    return "approved";
+    return attemptFailed(r, attempt, "no-provider-payment");
   }
 
   try {
@@ -189,11 +189,14 @@ export async function executeRefund(refundId: string): Promise<RefundDoc["status
     // A retry first looks for the refund the provider may already have made,
     // so a lost reply can never turn into a second refund, whether or not the
     // provider honours the idempotency key.
-    const made = attemptedBefore ? (await provider.listRefunds(providerPaymentId)).find((x) => x.notes.refundId === refundId) : undefined;
+    // A refund the provider already failed doesn't count: an admin re-send makes a new one.
+    const made = attemptedBefore
+      ? (await provider.listRefunds(providerPaymentId)).find((x) => x.notes.refundId === refundId && x.status !== "failed")
+      : undefined;
     const out = made ?? await provider.refund({
       providerPaymentId,
       amountMinor: r.amountMinor,
-      refundId,
+      refundId: providerRefundKey(refundId, r.sendRound),
       notes: { refundId, bookingId: r.bookingId, paymentId: r.paymentId },
     });
     return await db().runTransaction(async (tx) => {
@@ -209,6 +212,7 @@ export async function executeRefund(refundId: string): Promise<RefundDoc["status
         status,
         providerRefundId: out.providerRefundId,
         executingUntil: null,
+        nextAttemptAt: null,
         lastError: null,
         updatedAt: serverNow(),
       });
@@ -240,11 +244,41 @@ export async function executeRefund(refundId: string): Promise<RefundDoc["status
     });
   } catch (e) {
     const message = String((e as Error)?.message ?? e).slice(0, 300);
-    await refundRef(refundId).update({ executingUntil: null, lastError: message, updatedAt: serverNow() });
     // Money is owed and not yet sent: ERROR so it pages if it persists.
     logError({ event: "refund.provider-error", refundId, orgId: r.orgId, amountMinor: r.amountMinor, error: message });
-    return "approved";
+    return attemptFailed(r, attempt, message);
   }
+}
+
+/**
+ * Records a failed attempt: retried later with backoff, or, after the last
+ * one, parked as `needs-attention` for an admin (out of the sweeper's query,
+ * so it never holds up newer refunds).
+ */
+async function attemptFailed(r: RefundDoc, attempt: number, message: string): Promise<RefundDoc["status"]> {
+  const retry = nextRetry(attempt, Date.now());
+  return db().runTransaction(async (tx) => {
+    const cur = await getRefund(r.id, tx);
+    if (!cur || cur.status !== "approved") return cur?.status ?? "approved";
+    if (retry) {
+      tx.update(refundRef(r.id), { executingUntil: null, lastError: message, nextAttemptAt: Timestamp.fromMillis(retry), updatedAt: serverNow() });
+      return "approved";
+    }
+    tx.update(refundRef(r.id), { status: "needs-attention", executingUntil: null, lastError: message, nextAttemptAt: null, updatedAt: serverNow() });
+    raiseRiskAlert(tx, `refund-needs-attention_${r.id}`, {
+      kind: "refund-needs-attention",
+      severity: "high",
+      orgId: r.orgId,
+      summary: `A refund could not be sent after ${attempt} tries. Re-send it or settle it by hand.`,
+      detail: { refundId: r.id, amountMinor: r.amountMinor, bookingId: r.bookingId, lastError: message },
+    });
+    writeAudit(tx, {
+      action: "refund.needs-attention", actorUid: "system", actorRole: "system", resourceType: "refund",
+      resourceId: r.id, orgId: r.orgId, after: { attempts: attempt, lastError: message }, source: "scheduler",
+    });
+    logError({ event: "refund.needs-attention", refundId: r.id, orgId: r.orgId, amountMinor: r.amountMinor });
+    return "needs-attention";
+  });
 }
 
 function failedRefundAlert(tx: Transaction, r: RefundDoc) {
@@ -266,13 +300,17 @@ export async function completeRefundFromProvider(
   return db().runTransaction(async (tx) => {
     const r = await getRefund(refundId, tx);
     if (!r) return "ignored";
-    if (r.status !== "approved" && r.status !== "processing") return "ignored";
+    // needs-attention: an attempt we never heard back from did go through.
+    if (r.status !== "approved" && r.status !== "processing" && r.status !== "needs-attention") return "ignored";
+    // A late message about an earlier provider refund that an admin has since replaced.
+    if (r.providerRefundId && providerRefundId && r.providerRefundId !== providerRefundId) return "ignored";
     const status = outcome === "processed" ? "completed" : "failed";
     const now = serverNow();
     tx.update(refundRef(refundId), {
       status,
       providerRefundId: r.providerRefundId ?? providerRefundId,
       executingUntil: null,
+      nextAttemptAt: null,
       completedAt: status === "completed" ? now : null,
       updatedAt: now,
     });
@@ -321,6 +359,7 @@ export async function retryApprovedRefunds(
   const due = snap.docs
     .map((d) => d.data() as RefundDoc)
     .filter((r) => !r.providerRefundId && !(r.executingUntil && r.executingUntil.toMillis() > now))
+    .filter((r) => !r.nextAttemptAt || r.nextAttemptAt.toMillis() <= now)
     .sort((a, b) => (a.updatedAt?.toMillis?.() ?? 0) - (b.updatedAt?.toMillis?.() ?? 0))
     .slice(0, limit);
   let n = 0;

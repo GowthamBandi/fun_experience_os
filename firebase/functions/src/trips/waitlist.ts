@@ -15,6 +15,7 @@
 
 import { precondition } from "../platform/errors";
 import { db, Timestamp } from "../platform/firestore";
+import { allDocs } from "../platform/paging";
 import { WAITLIST_ALERT_COOLDOWN_MS } from "../commerce/eventWaitlist";
 import { docId, obj, requestId } from "../platform/callable";
 import { notify } from "../platform/notify";
@@ -85,8 +86,8 @@ export async function leaveTripWaitlistCommand(uid: string, data: unknown) {
 export async function notifyTripWaitlist(departureId: string, nowMs = Date.now()): Promise<{ notified: number; cleared: number }> {
   const dSnap = await departureRef(departureId).get();
   const dep = dSnap.data();
-  const waiting = await db().collection(T.tripWaitlist).where("departureId", "==", departureId).limit(500).get();
-  if (waiting.empty) return { notified: 0, cleared: 0 };
+  const waitingDocs = await allDocs(db().collection(T.tripWaitlist).where("departureId", "==", departureId), 500);
+  if (waitingDocs.length === 0) return { notified: 0, cleared: 0 };
   const tSnap = dep ? await tripRef(dep.tripId as string).get() : null;
   const trip = tSnap?.exists ? tSnap.data()! : null;
   const gone = !dep || dep.cancelled === true || !trip || trip.status !== "live" || cutoffPassed(dep, trip, nowMs);
@@ -96,8 +97,8 @@ export async function notifyTripWaitlist(departureId: string, nowMs = Date.now()
   const left = openSeats(dep);
   let notified = 0;
   let cleared = 0;
-  for (let i = 0; i < waiting.docs.length; i += 200) {
-    const page = waiting.docs.slice(i, i + 200);
+  for (let i = 0; i < waitingDocs.length; i += 200) {
+    const page = waitingDocs.slice(i, i + 200);
     // People who got a seat since joining: they're done waiting.
     const travellers = gone ? [] : await Promise.all(page.map((w) => travellerRef(departureId, String(w.data().uid)).get()));
     const batch = db().batch();
