@@ -12,7 +12,8 @@ import {
 import { commissionFor } from "../src/commerce/ledger";
 import { emulatorProvider, paymentSignature } from "../src/commerce/provider";
 import * as trips from "../src/trips";
-import { releaseExpiredTripHolds, settleTripCapture } from "../src/trips/bookings";
+import { executeTripRefund, releaseExpiredTripHolds, settleTripCapture } from "../src/trips/bookings";
+import { REFUND_MAX_ATTEMPTS } from "../src/commerce/refundRetry";
 import { notifyTripWaitlist, seatOpened } from "../src/trips/waitlist";
 import { quoteTrip, refundPercent } from "../src/trips/model";
 import { balanceStage, sweepTripBalances } from "../src/trips/balance";
@@ -1044,5 +1045,84 @@ describe("customer charges on trips", () => {
     expect(sum(eb, "platform_charges", "credit") - sum(eb, "platform_charges", "debit")).toBe(0);
     const refunds = (await db().collection("tripRefunds").where("bookingId", "==", rb.bookingId).get()).docs.map((d) => d.data());
     expect(refunds).toEqual([expect.objectContaining({ amountMinor: 452_000, chargesMinor: 52_000 })]);
+  });
+});
+
+describe("trip refunds that keep failing", () => {
+  type R = { status: string; attempts?: number; nextAttemptAt?: Timestamp | null; providerPaymentId: string; sendRound?: number };
+  const refundOf = async (id: string) => (await db().doc(`tripRefunds/${id}`).get()).data() as R;
+
+  async function stuck() {
+    const w = await liveTrip();
+    const cust = uniq("cust");
+    const r = await book(w, cust);
+    emulatorProvider().failNext = 1;
+    await call(trips.cancelTripBooking, { requestId: rid(), bookingId: r.bookingId }, phoneCtx(cust));
+    emulatorProvider().failNext = 0;
+    const q = await db().collection("tripRefunds").where("bookingId", "==", r.bookingId).get();
+    expect(q.size).toBe(1);
+    expect(q.docs[0]!.data()).toMatchObject({ status: "approved", attempts: 1 });
+    return q.docs[0]!.id;
+  }
+
+  test("back off, give up after 8 tries, alert, and stop holding up the sweeper", async () => {
+    const id = await stuck();
+    // The second try fails too: it now waits, and the sweeper leaves it alone.
+    emulatorProvider().failNext = 1;
+    expect(await executeTripRefund(id)).toBe("approved");
+    emulatorProvider().failNext = 0;
+    const waiting = await refundOf(id);
+    expect(waiting.attempts).toBe(2);
+    expect(waiting.nextAttemptAt!.toMillis()).toBeGreaterThan(Date.now() + 10 * 60_000);
+    await releaseExpiredTripHolds();
+    expect((await refundOf(id)).attempts).toBe(2);
+
+    const left = REFUND_MAX_ATTEMPTS - 2;
+    emulatorProvider().failNext = left;
+    for (let i = 0; i < left; i++) await executeTripRefund(id);
+    emulatorProvider().failNext = 0;
+    expect(await refundOf(id)).toMatchObject({ status: "needs-attention", attempts: REFUND_MAX_ATTEMPTS });
+    expect((await db().doc(`riskAlerts/refund-needs-attention_${id}`).get()).data()).toMatchObject({ kind: "refund-needs-attention", status: "open" });
+
+    // A newer stuck trip refund is still sent; the parked one isn't touched.
+    const newer = await stuck();
+    await releaseExpiredTripHolds();
+    expect((await refundOf(newer)).status).toBe("processing");
+    expect(await refundOf(id)).toMatchObject({ status: "needs-attention", attempts: REFUND_MAX_ATTEMPTS });
+  });
+
+  test("an admin re-sends it: one new Razorpay refund, its own key; or settles it by hand", async () => {
+    const id = await stuck();
+    const left = REFUND_MAX_ATTEMPTS - 1;
+    emulatorProvider().failNext = left;
+    for (let i = 0; i < left; i++) await executeTripRefund(id);
+    emulatorProvider().failNext = 0;
+    const r = await refundOf(id);
+    expect(r.status).toBe("needs-attention");
+
+    await call(commerce.recoverRefund, { requestId: rid(), kind: "trip", refundId: id, action: "resend", note: "Razorpay is back" }, adminCtx(uniq("admin")));
+    expect(await refundOf(id)).toMatchObject({ status: "processing", sendRound: 1 });
+    const made = emulatorProvider().refundsFor(r.providerPaymentId).filter((x) => x.notes.tripRefundId === id);
+    expect(made).toHaveLength(1);
+
+    // Another one, settled by hand instead.
+    const other = await stuck();
+    emulatorProvider().failNext = left;
+    for (let i = 0; i < left; i++) await executeTripRefund(other);
+    emulatorProvider().failNext = 0;
+    await call(commerce.recoverRefund, { requestId: rid(), kind: "trip", refundId: other, action: "settle", note: "Paid by UPI", reference: "UPI-9911-22" }, adminCtx(uniq("admin")));
+    const settled = (await db().doc(`tripRefunds/${other}`).get()).data()!;
+    expect(settled).toMatchObject({ status: "completed", settledManually: { reference: "UPI-9911-22" } });
+  });
+
+  test("Razorpay's late word about a refund that was replaced is ignored", async () => {
+    const id = await stuck();
+    await db().doc(`tripRefunds/${id}`).update({ status: "processing", providerRefundId: "rfnd_new" });
+    const res = await deliverWebhook({
+      entity: "event", event: "refund.failed",
+      payload: { refund: { entity: { id: "rfnd_old", entity: "refund", amount: 100, notes: { kind: "trip", tripRefundId: id } } } },
+    });
+    expect(res.statusCode).toBe(200);
+    expect((await refundOf(id)).status).toBe("processing");
   });
 });

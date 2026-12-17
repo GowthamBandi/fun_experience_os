@@ -29,5 +29,6 @@ export {
   approveOwnerTransfer_ as approveOwnerTransfer,
   cancelOwnerTransfer_ as cancelOwnerTransfer,
   objectOwnerTransfer_ as objectOwnerTransfer,
+  myOwnerMoves_ as myOwnerMoves,
   completeOwnerTransfersJob as completeOwnerTransfers,
 } from "./ownerTransfer";

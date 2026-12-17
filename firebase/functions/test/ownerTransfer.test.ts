@@ -67,11 +67,16 @@ describe("owner transfer", () => {
 
   test("the old owner can object within the window; it never completes", async () => {
     const s = await proposeAndApprove();
+    // The app's banner: only the old owner sees the move, and only what the banner needs.
+    const mine = await call<{ moves: Array<Record<string, unknown>> }>(identity.myOwnerMoves, {}, phoneCtx(s.oldOwner));
+    expect(mine.moves).toEqual([{ transferId: s.transferId, orgId: s.orgId, orgName: "Lake Co", effectiveAt: expect.any(String) }]);
+    expect((await call<{ moves: unknown[] }>(identity.myOwnerMoves, {}, phoneCtx(s.newOwner))).moves).toEqual([]);
     expect(await callCode(identity.objectOwnerTransfer, { transferId: s.transferId, reason: "not me" }, phoneCtx(s.newOwner))).toBe("NOT_PERMITTED");
     await call(identity.objectOwnerTransfer, { transferId: s.transferId, reason: "I still have my phone" }, phoneCtx(s.oldOwner));
     await completeOwnerTransfers(Date.now() + OBJECTION_WINDOW_MS + 60_000);
     expect((await getDoc<{ ownerUid: string }>(`organizers/${s.orgId}`))!.ownerUid).toBe(s.oldOwner);
     expect((await getDoc<Transfer>(`ownershipTransfers/${s.transferId}`))!.status).toBe("objected");
+    expect((await call<{ moves: unknown[] }>(identity.myOwnerMoves, {}, phoneCtx(s.oldOwner))).moves).toEqual([]);
     expect(await getDoc(`riskAlerts/owner-transfer-objected_${s.transferId}`)).toMatchObject({ kind: "owner-transfer-objected" });
   });
 

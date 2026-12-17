@@ -91,6 +91,8 @@ export const QUERIES = [
     "Owner move: one open move per organizer (status filtered in memory)."),
   Q("BO06", "backend", "ownershipTransfers", ["status"], null, [], ["firebase/functions/src/identity/ownerTransfer.ts", `where("status", "==", "waiting")`],
     "Hourly job: moves whose objection window may have passed (effectiveAt checked in memory)."),
+  Q("BO07", "backend", "ownershipTransfers", ["fromUid"], null, [], ["firebase/functions/src/identity/ownerTransfer.ts", `where("fromUid", "==", uid)`],
+    "myOwnerMoves: the caller's organizers about to move (status filtered in memory)."),
   Q("B16", "backend", "refunds", ["status"], null, [], ["firebase/functions/src/commerce/refundCore.ts", `where("status", "==", "approved")`]),
   Q("B17", "backend", "bookings", ["status"], "holdExpiresAt", [], ["firebase/functions/src/commerce/holds.ts", `where("holdExpiresAt", "<="`]),
   Q("B18", "backend", "events", ["status(in)"], "startsAt", [], ["firebase/functions/src/commerce/reminders.ts", `where("startsAt", ">"`]),

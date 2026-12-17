@@ -187,6 +187,23 @@ export const objectOwnerTransferSvc = (uid: string, input: { transferId: string;
     if (t.fromUid !== uid) throw new DomainError("NOT_PERMITTED", "Only the current owner can object.");
   });
 
+/**
+ * The caller's organizers that are about to move away from them (approved,
+ * inside the objection window), for the app's "Object" banner. Only what the
+ * banner needs: not the new owner or support's identity notes.
+ */
+export async function myOwnerMoves(uid: string, nowMs = Date.now()): Promise<{ moves: Array<{ transferId: string; orgId: string; orgName: string; effectiveAt: string }> }> {
+  const snap = await db().collection(OWNER_TRANSFERS).where("fromUid", "==", uid).get();
+  const waiting = snap.docs
+    .map((d) => d.data() as OwnerTransferDoc)
+    .filter((t) => t.status === "waiting" && !!t.effectiveAt && t.effectiveAt.toMillis() > nowMs);
+  const moves = await Promise.all(waiting.map(async (t) => {
+    const org = (await db().collection(COLLECTIONS.organizers).doc(t.orgId).get()).data();
+    return { transferId: t.id, orgId: t.orgId, orgName: String(org?.name ?? ""), effectiveAt: t.effectiveAt!.toDate().toISOString() };
+  }));
+  return { moves };
+}
+
 /** Completes every waiting move whose objection window has passed. */
 export async function completeOwnerTransfers(nowMs = Date.now()): Promise<{ completed: number; cancelled: number }> {
   const waiting = await db().collection(OWNER_TRANSFERS).where("status", "==", "waiting").get();
@@ -264,6 +281,8 @@ export const objectOwnerTransfer_ = callable(async (data, context) => {
   const d = obj(data);
   return objectOwnerTransferSvc(uid, { transferId: str(d.transferId, "transferId", 4, 150), reason: str(d.reason, "Reason", 3, 500) });
 });
+
+export const myOwnerMoves_ = callable(async (_data, context) => myOwnerMoves(requirePhoneUser(context).uid));
 
 /** Hourly: owner moves whose 48-hour objection window has passed. */
 export const completeOwnerTransfersJob = functions

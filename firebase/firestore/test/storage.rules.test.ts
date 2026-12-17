@@ -191,3 +191,17 @@ test("a production-shaped phone token (no custom claims) can read organizer medi
   await assertSucceeds(uploadBytes(ref(real, `kyc/${me}/id.pdf`), bytes(10), { contentType: "application/pdf" }));
   await assertSucceeds(getMetadata(ref(real, `kyc/${me}/id.pdf`)));
 });
+
+describe("login-accounts backups", () => {
+  test("no client reads, lists, writes or deletes backups/, admins included", async () => {
+    const path = "backups/auth/2026-12-20.jsonl.gz";
+    await env.withSecurityRulesDisabled(async (c) => {
+      await uploadBytes(ref(c.storage(), path), bytes(10), { contentType: "application/gzip" });
+    });
+    for (const st of [adminCtx(), user(`cust-${s}`), env.unauthenticatedContext().storage()]) {
+      await assertFails(getMetadata(ref(st, path)));
+      await assertFails(uploadBytes(ref(st, "backups/auth/forged.jsonl.gz"), bytes(10), { contentType: "application/gzip" }));
+      await assertFails(deleteObject(ref(st, path)));
+    }
+  });
+});
