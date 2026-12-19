@@ -6,6 +6,7 @@
  * platform.retention.test.ts), so the real backup code writes, lists and
  * prunes.
  */
+import { randomBytes } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 
 const files = new Map<string, { data: Buffer; meta: Record<string, unknown> }>();
@@ -50,7 +51,8 @@ describe("login accounts backup", () => {
   test("every account, with its role claim and disabled flag, and no password data", async () => {
     const auth = getAuth(app());
     const phoneUser = await auth.createUser({ uid: uniq("bk-phone"), phoneNumber: `+9197${String(Date.now()).slice(-8)}` });
-    const operator = await auth.createUser({ uid: uniq("bk-op"), email: `${uniq("op")}@ops.test`, password: "Secret-123456" });
+    const pw = randomBytes(12).toString("hex");
+    const operator = await auth.createUser({ uid: uniq("bk-op"), email: `${uniq("op")}@ops.test`, password: pw });
     await auth.setCustomUserClaims(operator.uid, { roleId: "super-admin" });
     await auth.updateUser(operator.uid, { disabled: true });
 
@@ -65,7 +67,8 @@ describe("login accounts backup", () => {
     const o = lines.find((l) => l.uid === operator.uid)!;
     expect(o).toMatchObject({ customClaims: { roleId: "super-admin" }, disabled: true });
     const raw = gunzipSync(files.get(out.file)!.data).toString("utf8");
-    expect(raw).not.toMatch(/passwordHash|passwordSalt|Secret-123456/);
+    expect(raw).not.toMatch(/passwordHash|passwordSalt/);
+    expect(raw).not.toContain(pw);
     expect(files.get(out.file)!.meta).toMatchObject({ contentType: "application/gzip" });
   });
 
