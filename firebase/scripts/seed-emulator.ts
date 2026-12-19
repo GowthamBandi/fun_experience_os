@@ -503,7 +503,8 @@ async function ensureEvents(org: Org, admin: Session, experienceIds: Record<stri
       ev = await get("events", eventId);
     }
     if (ev!.status === "submitted") {
-      await decide(admin, ev!.governanceCaseId, `${RUN}-evok-${eventId}`);
+      // The review case id is a team-only field, kept in eventPrivate.
+      await decide(admin, (await get("eventPrivate", eventId))!.governanceCaseId, `${RUN}-evok-${eventId}`);
       ev = await get("events", eventId);
     }
     if (ev!.status === "approved") {
